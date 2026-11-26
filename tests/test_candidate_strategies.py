@@ -1,0 +1,90 @@
+"""Smoke tests for newly added strategy candidates."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from delta_bot.analysis.regime import classify_regime
+from delta_bot.models import CandleSeries, ProductSpec
+from delta_bot.strategies import (
+    BollingerReversionStrategy,
+    ChannelRetestStrategy,
+    DonchianBreakoutStrategy,
+    DogePivotBreakoutStrategy,
+    EthPivotBreakoutStrategy,
+    SupertrendFlipStrategy,
+    VwapHtfTrendStrategy,
+)
+
+
+def _series(symbol: str, timeframe: str, bars: int, step: int, offset: float = 0.0) -> CandleSeries:
+    ts = np.arange(bars, dtype=np.float64) * step + 1700000000.0 + offset
+    phase = np.linspace(0.0, 20.0 * np.pi, bars)
+    closes = 100.0 + np.linspace(0.0, 15.0, bars) + np.sin(phase) * 2.2
+    opens = np.r_[closes[0], closes[:-1]]
+    highs = np.maximum(opens, closes) + 0.5
+    lows = np.minimum(opens, closes) - 0.5
+    volumes = 1000.0 + np.abs(np.cos(phase)) * 300.0
+    return CandleSeries(symbol, timeframe, ts, opens, highs, lows, closes, volumes)
+
+
+def test_candidate_strategies_evaluate_without_invalid_levels():
+    spec = ProductSpec(
+        product_id=1,
+        symbol="BTCUSD",
+        description="Bitcoin perpetual",
+        contract_type="perpetual_futures",
+        contract_value=0.001,
+        tick_size=0.5,
+        maker_fee_rate=0.0002,
+        taker_fee_rate=0.0005,
+        initial_margin_pct=1.0,
+        maintenance_margin_pct=0.5,
+        max_exchange_leverage=20.0,
+        settling_asset="USD",
+    )
+    one_hour = _series("BTCUSD", "1h", 320, 3600)
+    four_hour = _series("BTCUSD", "4h", 120, 14400)
+    strategies = (
+        DonchianBreakoutStrategy(),
+        SupertrendFlipStrategy(),
+        BollingerReversionStrategy(),
+        ChannelRetestStrategy(),
+        DogePivotBreakoutStrategy(),
+        EthPivotBreakoutStrategy(),
+        VwapHtfTrendStrategy(),
+    )
+    for strategy in strategies:
+        tf = strategy.params.timeframes[0]
+        series = one_hour if tf in ("15m", "1h") else four_hour
+        regime = "ranging" if strategy.name == "bollinger_reversion" else classify_regime(
+            series.highs, series.lows, series.closes
+        )
+        signal = strategy.evaluate(series, spec, None, regime, "london_ny_overlap", four_hour)
+        if signal is not None:
+            assert signal.stop_loss < signal.entry_price < signal.take_profit_1 <= signal.take_profit_2
+            assert signal.raw_score >= 0
+
+
+def test_supplied_strategy_pivots_require_right_side_confirmation():
+    strategy = DogePivotBreakoutStrategy()
+    highs = np.array([1.0, 2.0, 5.0, 3.0, 2.0, 1.0])
+    assert strategy._pivot_level(highs, current_index=4, is_high=True) is None
+    assert strategy._pivot_level(highs, current_index=5, is_high=True) == 5.0
+
+    lows = np.array([5.0, 4.0, 1.0, 3.0, 4.0, 5.0])
+    assert strategy._pivot_level(lows, current_index=5, is_high=False) == 1.0
+
+
+def test_supplied_strategies_are_enabled_for_requested_timeframes():
+    from delta_bot.config import load_config
+    from delta_bot.scanner.market_scanner import MarketScanner
+
+    cfg = load_config()
+    for name in ("pivot_doge", "pivot_eth", "vwap_htf_trend"):
+        assert cfg.strategies[name].enabled is True
+        assert cfg.strategies[name].timeframes == ["1m", "5m", "15m"]
+    scanner = MarketScanner.__new__(MarketScanner)
+    scanner.config = cfg
+    loaded = {strategy.name for strategy in scanner._build_strategies()}
+    assert {"pivot_doge", "pivot_eth", "vwap_htf_trend"}.issubset(loaded)

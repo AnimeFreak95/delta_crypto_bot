@@ -1,0 +1,152 @@
+{
+  "mode": "paper",
+  "initial_capital_usd": 1000.0,
+  "min_leverage": 5.0,
+  "max_leverage": 20.0,
+  "default_leverage": 10.0,
+  "fee_gst_multiplier": 1.18,
+  "slippage_ticks": 1,
+  "scanner": {
+    "scan_interval_seconds": 60,
+    "min_24h_turnover_usd": 250000.0,
+    "max_universe_candidates": 24,
+    "crypto_only": true,
+    "restrict_to_allowlist": true,
+    "allowed_crypto_symbols": [
+      "BTCUSD", "ETHUSD", "XRPUSD", "BNBUSD", "SOLUSD",
+      "TRXUSD", "DOGEUSD", "ADAUSD", "BCHUSD", "LINKUSD",
+      "AVAXUSD", "SUIUSD", "LTCUSD", "DOTUSD", "HBARUSD",
+      "1000SHIBUSD", "UNIUSD", "AAVEUSD", "NEARUSD", "HYPEUSD"
+    ],
+    "allowed_gold_symbols": ["XAUTUSD", "PAXGUSD"],
+    "allowed_silver_symbols": ["SLVONUSD", "SILVERUSD"],
+    "excluded_symbols": [],
+    "pinned_symbols": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "XAUTUSD", "PAXGUSD", "SLVONUSD"],
+    "min_signal_score": 58.0,
+    "candle_lookback_bars": 260
+  },
+  "risk": {
+    "risk_per_trade_pct": 1.25,
+    "max_open_positions": 4,
+    "max_same_direction_positions": 2,
+    "max_margin_utilization_pct": 65.0,
+    "max_single_position_margin_pct": 25.0,
+    "daily_loss_limit_pct": 4.5,
+    "soft_drawdown_pct": 8.0,
+    "hard_drawdown_pct": 15.0,
+    "min_liq_buffer_mult": 1.5,
+    "consecutive_loss_cooldown_bars": 3,
+    "symbol_cooldown_minutes": 30
+  },
+  "strategies": {
+    "scalp_vwap": {
+      "enabled": true,
+      "timeframes": ["5m", "15m"],
+      "max_hold_hours": 8.0,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.6,
+      "trail_atr_mult": 2.2
+    },
+    "scalp_sweep": {
+      "enabled": true,
+      "timeframes": ["5m", "15m"],
+      "max_hold_hours": 6.0,
+      "partial_tp_r": 1.3,
+      "partial_tp_pct": 0.45,
+      "trail_trigger_r": 1.4,
+      "trail_atr_mult": 1.8
+    },
+    "swing_squeeze": {
+      "enabled": true,
+      "timeframes": ["1h", "4h"],
+      "max_hold_hours": 144.0,
+      "partial_tp_r": 1.8,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.8,
+      "trail_atr_mult": 2.5
+    },
+    "swing_pullback": {
+      "enabled": true,
+      "timeframes": ["1h", "4h"],
+      "max_hold_hours": 120.0,
+      "partial_tp_r": 1.7,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.7,
+      "trail_atr_mult": 2.4
+    },
+    "donchian_breakout": {
+      "enabled": false,
+      "timeframes": ["1h", "4h"],
+      "max_hold_hours": 96.0,
+      "partial_tp_r": 1.6,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.7,
+      "trail_atr_mult": 2.2
+    },
+    "supertrend_flip": {
+      "enabled": false,
+      "timeframes": ["1h", "4h"],
+      "max_hold_hours": 96.0,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.5,
+      "trail_atr_mult": 2.0
+    },
+    "bollinger_reversion": {
+      "enabled": false,
+      "timeframes": ["1h", "4h"],
+      "max_hold_hours": 48.0,
+      "partial_tp_r": 1.2,
+      "partial_tp_pct": 0.45,
+      "trail_trigger_r": 1.3,
+      "trail_atr_mult": 1.7
+    },
+    "channel_retest": {
+      "enabled": false,
+      "timeframes": ["1h", "4h"],
+      "max_hold_hours": 96.0,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.6,
+      "trail_atr_mult": 2.1
+    },
+    "pivot_doge": {
+      "enabled": true,
+      "timeframes": ["1m", "5m", "15m"],
+      "max_hold_hours": 3.25,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 1.0,
+      "trail_trigger_r": 10.0,
+      "trail_atr_mult": 3.0
+    },
+    "pivot_eth": {
+      "enabled": true,
+      "timeframes": ["1m", "5m", "15m"],
+      "max_hold_hours": 3.25,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 1.0,
+      "trail_trigger_r": 10.0,
+      "trail_atr_mult": 3.0
+    },
+    "vwap_htf_trend": {
+      "enabled": true,
+      "timeframes": ["1m", "5m", "15m"],
+      "max_hold_hours": 24.0,
+      "partial_tp_r": 2.5,
+      "partial_tp_pct": 1.0,
+      "trail_trigger_r": 1.0,
+      "trail_atr_mult": 1.5
+    }
+  },
+  "learning": {
+    "enabled": true,
+    "min_trades_for_adaptation": 8,
+    "decay_half_life_trades": 20,
+    "min_score_multiplier": 0.55,
+    "max_score_multiplier": 1.40,
+    "throttle_expectancy_threshold_r": -0.25,
+    "throttle_min_trades": 12,
+    "shadow_recovery_trades": 4
+  }
+}

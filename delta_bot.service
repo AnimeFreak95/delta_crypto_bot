@@ -1,0 +1,16 @@
+[Unit]
+Description=Delta Exchange India 24/7 Crypto Perpetual Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/delta_bot
+Environment=PYTHONPATH=/opt/delta_bot/src
+EnvironmentFile=/opt/delta_bot/.env
+ExecStart=/opt/delta_bot/.venv/bin/python /opt/delta_bot/scripts/run_bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

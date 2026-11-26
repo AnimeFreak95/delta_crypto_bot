@@ -1,0 +1,21 @@
+# Secrets, local config & GCP project details
+.env
+.env.*
+!.env.example
+gcp_config.json
+
+# Runtime database & logs
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Python & virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/

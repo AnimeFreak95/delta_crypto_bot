@@ -1,0 +1,12 @@
+services:
+  delta-bot:
+    build: .
+    container_name: delta-india-crypto-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro

@@ -1,0 +1,200 @@
+"""Tests for PaperBroker lifecycle (partial TP1, BE, trailing, max hold, funding) and AdaptiveLearner."""
+
+from __future__ import annotations
+
+import time
+
+from delta_bot.config import BotConfig
+from delta_bot.execution.paper_broker import PaperBroker
+from delta_bot.execution.store import BotStore
+from delta_bot.learning.adaptive_learner import AdaptiveLearner
+from delta_bot.models import ApprovedOrderPlan, ProductSpec, SignalCandidate, TickerSnapshot, TradeRecord
+
+
+def _spec() -> ProductSpec:
+    return ProductSpec(
+        product_id=14823,
+        symbol="SOLUSD",
+        description="Solana perp",
+        contract_type="perpetual_futures",
+        contract_value=1.0,
+        tick_size=0.01,
+        maker_fee_rate=0.0002,
+        taker_fee_rate=0.0005,
+        initial_margin_pct=1.0,
+        maintenance_margin_pct=0.5,
+        max_exchange_leverage=50.0,
+        settling_asset="USD",
+    )
+
+
+def _tick(px: float, ts: float, funding: float = 0.01) -> TickerSnapshot:
+    return TickerSnapshot(
+        symbol="SOLUSD",
+        product_id=14823,
+        mark_price=px,
+        spot_price=px,
+        best_bid=px,
+        best_ask=px,
+        volume_contracts=1000.0,
+        turnover_usd=5_000_000.0,
+        oi_usd=1_000_000.0,
+        funding_rate_pct=funding,
+        price_change_24h_pct=1.5,
+        timestamp=ts,
+    )
+
+
+def test_paper_broker_partial_tp_trailing_and_max_hold():
+    cfg = BotConfig(initial_capital_usd=1000.0)
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+    broker = PaperBroker(cfg, store, learner)
+    spec = _spec()
+    t0 = 1700000000.0
+
+    sig = SignalCandidate(
+        symbol="SOLUSD",
+        product_id=14823,
+        strategy="scalp_vwap",
+        style="scalp",
+        timeframe="15m",
+        side="long",
+        entry_price=100.0,
+        stop_loss=98.0,
+        take_profit_1=102.0,
+        take_profit_2=106.0,
+        atr=1.0,
+        raw_score=80.0,
+        regime="trending_up",
+        session="new_york",
+        candle_patterns=["BULLISH_ENGULFING"],
+        indicators_summary={},
+        rationale="test",
+        max_hold_hours=4.0,
+        partial_tp_pct=0.5,
+        trail_trigger_r=1.0,
+        trail_atr_mult=1.0,
+        effective_score=80.0,
+    )
+    plan = ApprovedOrderPlan(
+        signal=sig,
+        contracts=4,
+        notional_usd=400.0,
+        leverage=10.0,
+        margin_used_usd=40.0,
+        risk_usd=8.0,
+        liquidation_price=90.5,
+    )
+    pos = broker.open_position(plan, spec, now_ts=t0)
+    assert pos.contracts == 4
+
+    # Hit TP1 at 102.5 -> partial close (2 contracts) + move SL to breakeven + trailing ratchet
+    closed = broker.process_market_ticks({"SOLUSD": _tick(102.5, t0 + 1800)}, {"SOLUSD": spec}, now_ts=t0 + 1800)
+    assert len(closed) == 0
+    open_now = broker.get_open_positions(include_shadow=False)[0]
+    assert open_now.contracts == 2
+    assert open_now.partial_tp_taken is True
+    assert open_now.trailing_active is True
+    assert open_now.stop_loss >= open_now.entry_price
+
+    # Exceed max_hold_hours (4.5h) -> closes cleanly via MAX_HOLD_TIMEOUT
+    closed2 = broker.process_market_ticks({"SOLUSD": _tick(102.6, t0 + 4.5 * 3600)}, {"SOLUSD": spec}, now_ts=t0 + 4.5 * 3600)
+    assert len(closed2) == 1
+    assert closed2[0].exit_reason == "MAX_HOLD_TIMEOUT"
+    assert closed2[0].net_pnl_usd > 0
+    store.close()
+
+
+def test_adaptive_learner_throttles_losers_and_recovers_on_shadow_wins():
+    cfg = BotConfig()
+    cfg.learning.throttle_min_trades = 12
+    cfg.learning.shadow_recovery_trades = 4
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+
+    def _record_trade(idx: int, r_mult: float, shadow: bool = False):
+        tr = TradeRecord(
+            trade_id=f"T-{idx}-{shadow}",
+            symbol="XRPUSD",
+            strategy="scalp_sweep",
+            style="scalp",
+            timeframe="5m",
+            side="long",
+            contracts=100,
+            contract_value=1.0,
+            entry_price=1.0,
+            exit_price=1.0 + 0.01 * r_mult,
+            initial_stop_loss=0.99,
+            take_profit_1=1.01,
+            take_profit_2=1.02,
+            leverage=10.0,
+            margin_used_usd=10.0,
+            opened_ts=1700000000.0 + idx * 600,
+            closed_ts=1700000300.0 + idx * 600,
+            exit_reason="STOP_LOSS" if r_mult < 0 else "TAKE_PROFIT_2",
+            gross_pnl_usd=r_mult,
+            fees_usd=0.05,
+            funding_usd=0.0,
+            net_pnl_usd=r_mult - 0.05,
+            r_multiple=r_mult,
+            mae_r=1.0 if r_mult < 0 else 0.2,
+            mfe_r=0.2 if r_mult < 0 else r_mult,
+            regime="high_vol_chop",
+            session="asia",
+            candle_patterns=[],
+            indicators_summary={},
+            raw_score=70.0,
+            effective_score=70.0,
+            is_shadow=shadow,
+        )
+        store.insert_trade(tr)
+        return learner.on_trade_closed(tr)
+
+    # Feed 12 losing real trades -> must throttle to shadow mode
+    bucket = {}
+    for i in range(12):
+        bucket = _record_trade(i, -1.0, shadow=False)
+    assert bool(bucket["throttled"]) is True
+    assert bucket["learned_multiplier"] < 1.0
+
+    # Verify new signal gets marked shadow_only=True
+    sig = SignalCandidate(
+        symbol="XRPUSD",
+        product_id=14969,
+        strategy="scalp_sweep",
+        style="scalp",
+        timeframe="5m",
+        side="long",
+        entry_price=1.0,
+        stop_loss=0.99,
+        take_profit_1=1.01,
+        take_profit_2=1.02,
+        atr=0.005,
+        raw_score=70.0,
+        regime="high_vol_chop",
+        session="asia",
+        candle_patterns=[],
+        indicators_summary={},
+        rationale="test",
+    )
+    adapted = learner.apply_learning(sig)
+    assert adapted.shadow_only is True
+
+    # Feed 4 winning shadow trades -> must recover automatically!
+    for j in range(4):
+        bucket = _record_trade(100 + j, 1.5, shadow=True)
+    assert bool(bucket["throttled"]) is False
+    adapted2 = learner.apply_learning(sig)
+    assert adapted2.shadow_only is False
+
+    # Verify learning curve and synthesized learnings
+    curve = learner.build_learning_curve()
+    assert len(curve) == 12
+    assert curve[-1]["trade_num"] == 12
+    assert curve[-1]["cum_r"] < 0
+    summary = learner.build_learnings_summary()
+    assert len(summary["insights"]) >= 1
+    assert len(summary["by_session"]) >= 1
+    assert len(summary["by_symbol"]) >= 1
+    store.close()
