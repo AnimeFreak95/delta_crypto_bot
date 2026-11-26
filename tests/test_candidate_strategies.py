@@ -87,4 +87,35 @@ def test_supplied_strategies_are_enabled_for_requested_timeframes():
     scanner = MarketScanner.__new__(MarketScanner)
     scanner.config = cfg
     loaded = {strategy.name for strategy in scanner._build_strategies()}
-    assert {"pivot_doge", "pivot_eth", "vwap_htf_trend"}.issubset(loaded)
+    assert {"pivot_doge", "pivot_eth", "vwap_htf_trend", "supertrend_flip", "vwap_ema_exhaustion"}.issubset(loaded)
+
+
+def test_vwap_ema_exhaustion_and_symbol_timeframes():
+    from delta_bot.config import StrategyParams
+    from delta_bot.strategies.vwap_ema_exhaustion import VwapEmaExhaustionStrategy
+
+    params = StrategyParams(
+        timeframes=["15m"],
+        symbol_timeframes={"BTCUSD": ["15m", "5m"]},
+    )
+    assert params.timeframes_for("BTCUSD") == ["15m", "5m"]
+    assert params.timeframes_for("ETHUSD") == ["15m"]
+
+    strat = VwapEmaExhaustionStrategy()
+    series = _series("BTCUSD", "15m", bars=120, step=900)
+    spec = ProductSpec(
+        product_id=1,
+        symbol="BTCUSD",
+        description="BTC",
+        contract_type="perpetual_futures",
+        contract_value=0.001,
+        tick_size=0.5,
+        maker_fee_rate=0.0002,
+        taker_fee_rate=0.0005,
+        initial_margin_pct=1.0,
+        maintenance_margin_pct=0.5,
+        max_exchange_leverage=20.0,
+        settling_asset="USD",
+    )
+    sig = strat.evaluate(series, spec, None, "ranging", "ny", None)
+    assert sig is None or (sig.strategy == "vwap_ema_exhaustion" and sig.stop_loss != sig.entry_price)

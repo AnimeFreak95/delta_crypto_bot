@@ -52,6 +52,7 @@ STRATEGY_LABELS: Dict[str, str] = {
     "pivot_doge": "DOGE Pivot Breakout",
     "pivot_eth": "ETH Pivot Breakout",
     "vwap_htf_trend": "Higher-Timeframe VWAP Trend",
+    "vwap_ema_exhaustion": "VWAP + 9 EMA Exhaustion",
 }
 
 
@@ -247,6 +248,7 @@ def create_app(engine: TradingBotEngine) -> FastAPI:
                     "label": STRATEGY_LABELS.get(name, name.replace("_", " ").title()),
                     "active": active,
                     "timeframes": list(params.timeframes) if params else [],
+                    "symbol_timeframes": dict(params.symbol_timeframes) if params else {},
                     "status": "ACTIVE" if active else (
                         "DISABLED" if params and not params.enabled else "NOT LOADED"
                     ),
@@ -556,16 +558,18 @@ select{background:#0a1020;color:var(--text);border:1px solid var(--border);borde
 .asset-pill .px-info{font-size:10px;color:var(--muted)}
 
 /* STRATEGY STATUS */
-.strategy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
-.strategy-card{background:#0b1523;border:1px solid rgba(109,153,198,.17);border-radius:10px;padding:13px 14px;display:grid;gap:7px}
+.strategy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.strategy-card{background:#0b1523;border:1px solid rgba(109,153,198,.17);border-radius:10px;padding:13px 14px;display:grid;gap:7px;transition:border-color .15s}
 .strategy-card.active{border-color:rgba(61,217,173,.38);background:linear-gradient(140deg,rgba(15,48,43,.5),#0b1523 72%)}
-.strategy-card.inactive{opacity:.82}
-.strategy-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.strategy-name{font-weight:700;font-size:13px;color:#e3ebf7}
-.strategy-status{font-size:10px;font-weight:800;letter-spacing:.55px;padding:3px 8px;border-radius:999px}
+.strategy-card.inactive{opacity:.78}
+.strategy-card-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.strategy-name{font-weight:700;font-size:13px;color:#e3ebf7;line-height:1.25}
+.strategy-status{font-size:10px;font-weight:800;letter-spacing:.55px;padding:3px 9px;border-radius:999px;white-space:nowrap;flex-shrink:0}
 .strategy-status.active{color:var(--green);background:rgba(34,211,160,.11);border:1px solid rgba(34,211,160,.34)}
 .strategy-status.inactive{color:#aab8ca;background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.24)}
 .strategy-timeframes{font-size:11px;color:#93a6bf}
+.strategy-sym-overrides{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.sym-tf-chip{font-size:10px;padding:2px 6px;border-radius:5px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.28);color:#93c5fd;white-space:nowrap}
 .strategy-help{font-size:11px;color:var(--muted);line-height:1.45}
 .strategy-legend{font-size:11px;color:var(--muted);margin:0 0 12px}
 
@@ -1110,12 +1114,20 @@ async function load() {
       const active = Boolean(strategy.active);
       const status = escapeHtml(strategy.status || (active ? 'ACTIVE' : 'DISABLED'));
       const frames = (strategy.timeframes || []).map(escapeHtml).join(' · ') || 'No timeframes configured';
+      const overrides = strategy.symbol_timeframes || {};
+      const overrideChips = Object.entries(overrides).map(([sym, tfs]) =>
+        `<span class="sym-tf-chip">${escapeHtml(sym)}: ${(tfs || []).map(escapeHtml).join('/')}</span>`
+      ).join('');
+      const overrideHtml = overrideChips
+        ? `<div class="strategy-sym-overrides">${overrideChips}</div>`
+        : '';
       return `<article class="strategy-card ${active ? 'active' : 'inactive'}">
         <div class="strategy-card-top">
           <span class="strategy-name">${escapeHtml(strategy.label || strategy.name)}</span>
           <span class="strategy-status ${active ? 'active' : 'inactive'}">${status}</span>
         </div>
-        <div class="strategy-timeframes">Entry timeframes: ${frames}</div>
+        <div class="strategy-timeframes">Default timeframes: ${frames}</div>
+        ${overrideHtml}
       </article>`;
     }).join('')
     : '<div class="muted">No strategies configured or loaded.</div>';

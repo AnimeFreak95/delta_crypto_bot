@@ -42,6 +42,11 @@
     "scalp_vwap": {
       "enabled": true,
       "timeframes": ["5m", "15m"],
+      "symbol_timeframes": {
+        "AVAXUSD": ["15m"],
+        "XAUTUSD": ["15m"],
+        "DOGEUSD": ["5m"]
+      },
       "max_hold_hours": 8.0,
       "partial_tp_r": 1.5,
       "partial_tp_pct": 0.35,
@@ -50,7 +55,10 @@
     },
     "scalp_sweep": {
       "enabled": true,
-      "timeframes": ["5m", "15m"],
+      "timeframes": ["15m"],
+      "symbol_timeframes": {
+        "XAUTUSD": ["5m"]
+      },
       "max_hold_hours": 6.0,
       "partial_tp_r": 1.3,
       "partial_tp_pct": 0.45,
@@ -60,6 +68,9 @@
     "swing_squeeze": {
       "enabled": true,
       "timeframes": ["1h", "4h"],
+      "symbol_timeframes": {
+        "BTCUSD": ["15m", "5m"]
+      },
       "max_hold_hours": 144.0,
       "partial_tp_r": 1.8,
       "partial_tp_pct": 0.35,
@@ -69,11 +80,47 @@
     "swing_pullback": {
       "enabled": true,
       "timeframes": ["1h", "4h"],
+      "symbol_timeframes": {
+        "BTCUSD": ["15m", "1h"],
+        "ETHUSD": ["1h", "5m"],
+        "XRPUSD": ["5m"],
+        "DOGEUSD": ["15m"],
+        "AVAXUSD": ["5m"]
+      },
       "max_hold_hours": 120.0,
       "partial_tp_r": 1.7,
       "partial_tp_pct": 0.35,
       "trail_trigger_r": 1.7,
       "trail_atr_mult": 2.4
+    },
+    "supertrend_flip": {
+      "enabled": true,
+      "timeframes": ["1h", "4h"],
+      "symbol_timeframes": {
+        "SLVONUSD": ["1h"],
+        "XAUTUSD": ["1h"],
+        "AVAXUSD": ["15m"],
+        "DOGEUSD": ["15m"]
+      },
+      "max_hold_hours": 96.0,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 0.35,
+      "trail_trigger_r": 1.5,
+      "trail_atr_mult": 2.0
+    },
+    "vwap_ema_exhaustion": {
+      "enabled": true,
+      "timeframes": ["15m"],
+      "symbol_timeframes": {
+        "AVAXUSD": ["15m"],
+        "SOLUSD": ["15m"],
+        "XAUTUSD": ["5m"]
+      },
+      "max_hold_hours": 18.0,
+      "partial_tp_r": 1.5,
+      "partial_tp_pct": 0.4,
+      "trail_trigger_r": 1.5,
+      "trail_atr_mult": 1.8
     },
     "donchian_breakout": {
       "enabled": false,
@@ -83,15 +130,6 @@
       "partial_tp_pct": 0.35,
       "trail_trigger_r": 1.7,
       "trail_atr_mult": 2.2
-    },
-    "supertrend_flip": {
-      "enabled": false,
-      "timeframes": ["1h", "4h"],
-      "max_hold_hours": 96.0,
-      "partial_tp_r": 1.5,
-      "partial_tp_pct": 0.35,
-      "trail_trigger_r": 1.5,
-      "trail_atr_mult": 2.0
     },
     "bollinger_reversion": {
       "enabled": false,
@@ -114,6 +152,12 @@
     "pivot_doge": {
       "enabled": true,
       "timeframes": ["1m", "5m", "15m"],
+      "symbol_timeframes": {
+        "BTCUSD": ["1m"],
+        "ETHUSD": ["1m"],
+        "XAUTUSD": ["1m"],
+        "SLVONUSD": ["1m"]
+      },
       "max_hold_hours": 3.25,
       "partial_tp_r": 1.5,
       "partial_tp_pct": 1.0,
@@ -123,6 +167,10 @@
     "pivot_eth": {
       "enabled": true,
       "timeframes": ["1m", "5m", "15m"],
+      "symbol_timeframes": {
+        "SLVONUSD": ["1m"],
+        "BTCUSD": ["1m"]
+      },
       "max_hold_hours": 3.25,
       "partial_tp_r": 1.5,
       "partial_tp_pct": 1.0,
@@ -132,6 +180,10 @@
     "vwap_htf_trend": {
       "enabled": true,
       "timeframes": ["1m", "5m", "15m"],
+      "symbol_timeframes": {
+        "SLVONUSD": ["5m"],
+        "XAUTUSD": ["5m"]
+      },
       "max_hold_hours": 24.0,
       "partial_tp_r": 2.5,
       "partial_tp_pct": 1.0,
