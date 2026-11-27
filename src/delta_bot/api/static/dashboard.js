@@ -580,6 +580,30 @@ function applyState(d) {
       `<div class="insight ${escapeHtml(i.category)}"><div class="insight-cat">${escapeHtml(i.category)}</div><div>${escapeHtml(i.message)}</div></div>`
     ).join('') || '<div class="muted">No adaptive insights yet.</div>';
 
+  const ra = d.rejection_analytics || {};
+  const rejSumEl = document.getElementById('rej-summary');
+  if (rejSumEl) {
+    rejSumEl.textContent = `${ra.total_tracked || 0} tracked · WR ${Number(ra.win_rate_pct || 0).toFixed(1)}% · ${fmtSigned(ra.net_r || 0, 'R', 2)}`;
+  }
+  const rejTblEl = document.getElementById('rej-tbl');
+  if (rejTblEl) {
+    const rRows = ra.by_reason || [];
+    rejTblEl.innerHTML =
+      '<tr><th>Rejection Reason</th><th class="num">Count</th><th class="num">WR %</th><th class="num">Net R</th><th>Verdict</th></tr>' +
+      (rRows.length ? rRows.map(r => {
+        const vBadge = r.verdict === 'MISSED_ALPHA'
+          ? '<span class="badge badge-long">MISSED ALPHA</span>'
+          : '<span class="badge badge-short">SAVED LOSS</span>';
+        return `<tr>
+          <td>${escapeHtml(r.reason)}</td>
+          <td class="num mono">${r.count}</td>
+          <td class="num mono">${Number(r.win_rate_pct).toFixed(1)}%</td>
+          <td class="num mono ${r.net_r >= 0 ? 'pos' : 'neg'}">${fmtSigned(r.net_r, 'R', 2)}</td>
+          <td>${vBadge}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="5" class="muted">No closed counterfactual rejections yet.</td></tr>');
+  }
+
   const renderBreakdown = (rows, emptyMsg) => rows.length ? rows.map(p =>
     `<tr><td>${escapeHtml(p.name)}</td><td class="num mono">${p.trades}</td><td class="num mono">${Number(p.win_rate_pct).toFixed(1)}%</td>
      <td class="num mono ${p.avg_r >= 0 ? 'pos' : 'neg'}">${fmtSigned(p.avg_r, 'R', 2)}</td>

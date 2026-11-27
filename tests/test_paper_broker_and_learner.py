@@ -240,3 +240,68 @@ def test_adaptive_learner_throttles_losers_and_recovers_on_shadow_wins():
     adapted_fixed = learner.apply_learning(fixed_target_sig)
     assert adapted_fixed.trail_trigger_r == 10.0
     store.close()
+
+
+def test_rejection_counterfactual_tracking_and_analytics():
+    cfg = BotConfig(db_path=":memory:", initial_capital_usd=1000.0)
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+    broker = PaperBroker(cfg, store, learner)
+    spec = _spec()
+
+    from delta_bot.models import TickerSnapshot
+
+    sig = SignalCandidate(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        strategy="scalp_vwap",
+        style="scalp",
+        timeframe="5m",
+        side="long",
+        entry_price=2000.0,
+        stop_loss=1980.0,
+        take_profit_1=2030.0,
+        take_profit_2=2060.0,
+        atr=10.0,
+        raw_score=74.0,
+        regime="trending_up",
+        session="new_york",
+        candle_patterns=[],
+        indicators_summary={
+            "shadow_source": "risk_rejected",
+            "counterfactual_rejection_reason": "Max open positions (4) reached",
+        },
+        rationale="rejected counterfactual test",
+    )
+    pos = broker.open_shadow_position(sig, spec, now_ts=1700000000.0)
+    assert pos.is_shadow is True
+    # Real wallet must remain untouched
+    assert broker.get_wallet_balance() == 1000.0
+    # Hit TP2 on tick
+    tick = TickerSnapshot(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        mark_price=2065.0,
+        spot_price=2065.0,
+        best_bid=2065.0,
+        best_ask=2065.0,
+        volume_contracts=100.0,
+        turnover_usd=100000.0,
+        oi_usd=100000.0,
+        funding_rate_pct=0.0,
+        price_change_24h_pct=1.0,
+        timestamp=1700000300.0,
+    )
+    closed = broker.process_market_ticks({spec.symbol: tick}, {spec.symbol: spec}, now_ts=1700000300.0)
+    assert len(closed) == 1
+    assert closed[0].is_shadow is True
+    assert closed[0].exit_reason == "TAKE_PROFIT_2"
+
+    all_trades = store.get_recent_trades(limit=50, include_shadow=True)
+    analytics = learner.build_rejection_analytics(all_trades)
+    assert analytics["total_tracked"] == 1
+    assert analytics["wins"] == 1
+    assert analytics["win_rate_pct"] == 100.0
+    assert analytics["by_reason"][0]["reason"] == "Max open positions (4) reached"
+    assert analytics["by_reason"][0]["verdict"] == "MISSED_ALPHA"
+    store.close()

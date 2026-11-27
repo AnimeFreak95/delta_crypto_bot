@@ -214,6 +214,7 @@ def _build_state_payload(engine: TradingBotEngine) -> Dict[str, Any]:
     learning_buckets = engine.store.get_all_learning_buckets()
     learning_curve = engine.learner.build_learning_curve(limit=1000)
     learnings_summary = engine.learner.build_learnings_summary()
+    rejection_analytics = engine.learner.build_rejection_analytics(all_trades)
     recent_signals = engine.store.get_recent_signals(limit=40)
     loaded_strategies = {strategy.name: strategy for strategy in engine.scanner.strategies}
     all_strategy_names = set(STRATEGY_LABELS) | set(engine.config.strategies) | set(loaded_strategies)
@@ -313,6 +314,7 @@ def _build_state_payload(engine: TradingBotEngine) -> Dict[str, Any]:
         "learning_buckets": learning_buckets,
         "strategies": strategy_status,
         "learnings_summary": learnings_summary,
+        "rejection_analytics": rejection_analytics,
         "learning_events": learnings_summary.get("events", []),
         "recent_signals": formatted_signals,
     }

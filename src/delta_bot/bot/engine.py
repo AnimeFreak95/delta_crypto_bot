@@ -136,6 +136,19 @@ class TradingBotEngine:
                     )
                     if not decision.approved or decision.plan is None:
                         self.store.log_signal(sig, "REJECTED", decision.reason)
+                        if isinstance(self.broker, PaperBroker):
+                            shadow_keys = {
+                                (p.symbol, p.strategy, p.side)
+                                for p in self.store.load_positions(include_shadow=True)
+                                if p.is_shadow
+                            }
+                            if (sig.symbol, sig.strategy, sig.side) not in shadow_keys:
+                                sig.indicators_summary = {
+                                    **sig.indicators_summary,
+                                    "shadow_source": "risk_rejected",
+                                    "counterfactual_rejection_reason": decision.reason,
+                                }
+                                self.broker.open_shadow_position(sig, spec, ticker=tick, now_ts=now_ts)
                         continue
 
                     if isinstance(self.broker, PaperBroker):

@@ -112,8 +112,8 @@ class AdaptiveLearner:
                     },
                 )
 
-        # Shadow recovery check
-        elif was_throttled and trade.is_shadow:
+        # Shadow recovery check (only count throttled-bucket recovery shadows, not risk-rejected counterfactuals)
+        elif was_throttled and trade.is_shadow and trade.indicators_summary.get("shadow_source") != "risk_rejected":
             shadow_count += 1
             if shadow_count >= self.config.shadow_recovery_trades:
                 recent_shadows = [t for t in all_bucket_trades if bool(t["is_shadow"])][
@@ -367,4 +367,57 @@ class AdaptiveLearner:
             "by_session": sess_rows,
             "by_symbol": sym_rows,
             "events": events,
+        }
+
+    @staticmethod
+    def build_rejection_analytics(all_trades: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Summarize closed risk-rejected counterfactual shadow trades (Missed Alpha vs Saved Loss)."""
+        rejected_trades: List[Dict[str, Any]] = []
+        by_reason: Dict[str, Dict[str, Any]] = {}
+        for row in all_trades:
+            if not bool(row.get("is_shadow")):
+                continue
+            try:
+                ind = json.loads(row.get("indicators_json") or "{}")
+            except Exception:
+                ind = {}
+            if ind.get("shadow_source") != "risk_rejected":
+                continue
+            reason = str(ind.get("counterfactual_rejection_reason") or "Risk cap").split(":")[0].strip()
+            r_val = float(row.get("r_multiple") or 0.0)
+            rejected_trades.append(row)
+            agg = by_reason.setdefault(
+                reason, {"reason": reason, "count": 0, "wins": 0, "net_r": 0.0}
+            )
+            agg["count"] += 1
+            if r_val > 0:
+                agg["wins"] += 1
+            agg["net_r"] += r_val
+
+        total = len(rejected_trades)
+        wins = sum(1 for t in rejected_trades if float(t.get("r_multiple") or 0.0) > 0)
+        net_r = sum(float(t.get("r_multiple") or 0.0) for t in rejected_trades)
+        reason_rows = []
+        for agg in by_reason.values():
+            cnt = agg["count"]
+            nr = round(agg["net_r"], 3)
+            reason_rows.append(
+                {
+                    "reason": agg["reason"],
+                    "count": cnt,
+                    "wins": agg["wins"],
+                    "win_rate_pct": round((agg["wins"] / cnt) * 100.0, 1) if cnt else 0.0,
+                    "net_r": nr,
+                    "verdict": "MISSED_ALPHA" if nr > 0 else "PROTECTED",
+                }
+            )
+        reason_rows.sort(key=lambda item: item["count"], reverse=True)
+        return {
+            "total_tracked": total,
+            "wins": wins,
+            "losses": total - wins,
+            "win_rate_pct": round((wins / total) * 100.0, 1) if total else 0.0,
+            "net_r": round(net_r, 3),
+            "avg_r": round(net_r / total, 3) if total else 0.0,
+            "by_reason": reason_rows,
         }
