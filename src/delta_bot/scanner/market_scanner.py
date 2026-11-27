@@ -108,7 +108,7 @@ class MarketScanner:
             if sc.restrict_to_allowlist and allowlist and sym not in allowlist:
                 continue
             is_pinned = sym in pinned
-            if not sc.restrict_to_allowlist and not is_pinned and snap.turnover_usd < sc.min_24h_turnover_usd:
+            if snap.turnover_usd < sc.min_24h_turnover_usd:
                 continue
             if snap.spread_bps > 45.0 and not is_pinned:
                 continue
@@ -131,7 +131,7 @@ class MarketScanner:
             return list(getattr(strat, "params").timeframes)
         if symbol is not None:
             return list(params.timeframes_for(symbol))
-        tfs = set(params.timeframes)
+        tfs = set() if params.only_symbol_timeframes else set(params.timeframes)
         for sym_tfs in params.symbol_timeframes.values():
             tfs.update(sym_tfs)
         return sorted(tfs)

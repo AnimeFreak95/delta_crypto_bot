@@ -71,6 +71,7 @@ class StrategyParams(BaseModel):
     enabled: bool = True
     timeframes: List[str] = Field(default_factory=lambda: ["15m"])
     symbol_timeframes: Dict[str, List[str]] = Field(default_factory=dict)
+    only_symbol_timeframes: bool = False
     max_hold_hours: float = 24.0
     partial_tp_r: float = 1.2
     partial_tp_pct: float = 0.4
@@ -79,7 +80,9 @@ class StrategyParams(BaseModel):
     use_session_filter: bool = False
 
     def timeframes_for(self, symbol: str) -> List[str]:
-        return self.symbol_timeframes.get(symbol.upper(), self.timeframes)
+        if self.only_symbol_timeframes:
+            return list(self.symbol_timeframes.get(symbol.upper(), []))
+        return list(self.symbol_timeframes.get(symbol.upper(), self.timeframes))
 
 
 class LearningConfig(BaseModel):

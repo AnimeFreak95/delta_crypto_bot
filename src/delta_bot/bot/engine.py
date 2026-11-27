@@ -76,8 +76,16 @@ class TradingBotEngine:
         self.ws_feed = DeltaWebSocketFeed(ws_url=config.prod_ws_url)
         self._trade_lock = threading.RLock()
         self._last_ws_eval_ts: Dict[str, float] = {}
+        self._logged_signal_keys: Deque[tuple] = deque(maxlen=1000)
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+
+    def _log_signal_once(self, sig: SignalCandidate, status: str, reason: str) -> None:
+        key = (sig.symbol, sig.strategy, sig.timeframe, sig.side, int(sig.created_ts), status)
+        if status == "REJECTED" and key in self._logged_signal_keys:
+            return
+        self._logged_signal_keys.append(key)
+        self.store.log_signal(sig, status, reason)
 
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
@@ -123,7 +131,7 @@ class TradingBotEngine:
                     if sig.shadow_only:
                         if isinstance(self.broker, PaperBroker):
                             self.broker.open_shadow_position(sig, spec, ticker=tick, now_ts=now_ts)
-                        self.store.log_signal(sig, "SHADOW_ONLY", "Bucket throttled; testing shadow recovery")
+                        self._log_signal_once(sig, "SHADOW_ONLY", "Bucket throttled; testing shadow recovery")
                         continue
 
                     open_positions = self.store.load_positions(include_shadow=False)
@@ -135,8 +143,11 @@ class TradingBotEngine:
                         now_ts=now_ts,
                     )
                     if not decision.approved or decision.plan is None:
-                        self.store.log_signal(sig, "REJECTED", decision.reason)
-                        if isinstance(self.broker, PaperBroker):
+                        self._log_signal_once(sig, "REJECTED", decision.reason)
+                        skip_counterfactual = decision.reason.startswith("Position already open") or decision.reason.startswith(
+                            "Stop-loss and take-profit levels are invalid"
+                        )
+                        if not skip_counterfactual and isinstance(self.broker, PaperBroker):
                             shadow_keys = {
                                 (p.symbol, p.strategy, p.side)
                                 for p in self.store.load_positions(include_shadow=True)
@@ -155,7 +166,7 @@ class TradingBotEngine:
                         self.broker.open_position(decision.plan, spec, ticker=tick, now_ts=now_ts, is_shadow=False)
                     else:
                         self.broker.open_position(decision.plan, spec, ticker=tick, now_ts=now_ts)
-                    self.store.log_signal(
+                    self._log_signal_once(
                         sig,
                         "EXECUTED",
                         f"Opened {decision.plan.contracts} contracts @ {decision.plan.leverage}x",

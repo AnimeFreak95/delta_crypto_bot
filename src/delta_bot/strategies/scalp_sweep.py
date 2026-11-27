@@ -43,7 +43,7 @@ class ScalpLiquiditySweepStrategy(BaseStrategy):
         session: str,
         htf_series: Optional[CandleSeries] = None,
     ) -> Optional[SignalCandidate]:
-        if len(series) < 75 or regime == "high_vol_chop":
+        if len(series) < 75 or session == "asia" or regime == "high_vol_chop":
             return None
 
         o, h, l, c, v, ts = (

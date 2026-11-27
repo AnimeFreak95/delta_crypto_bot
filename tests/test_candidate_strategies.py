@@ -81,13 +81,18 @@ def test_supplied_strategies_are_enabled_for_requested_timeframes():
     from delta_bot.scanner.market_scanner import MarketScanner
 
     cfg = load_config()
-    for name in ("pivot_doge", "pivot_eth", "vwap_htf_trend"):
+    for name in ("pivot_doge", "vwap_htf_trend", "supertrend_flip", "vwap_ema_exhaustion"):
         assert cfg.strategies[name].enabled is True
-        assert cfg.strategies[name].timeframes == ["1m", "5m", "15m"]
+        assert "1m" not in cfg.strategies[name].timeframes
+    assert cfg.strategies["pivot_eth"].enabled is False
+    assert cfg.strategies["pivot_doge"].only_symbol_timeframes is True
+    assert cfg.strategies["pivot_doge"].timeframes_for("NEARUSD") == []
+    assert cfg.strategies["pivot_doge"].timeframes_for("DOGEUSD") == ["15m"]
     scanner = MarketScanner.__new__(MarketScanner)
     scanner.config = cfg
     loaded = {strategy.name for strategy in scanner._build_strategies()}
-    assert {"pivot_doge", "pivot_eth", "vwap_htf_trend", "supertrend_flip", "vwap_ema_exhaustion"}.issubset(loaded)
+    assert {"pivot_doge", "vwap_htf_trend", "supertrend_flip", "vwap_ema_exhaustion"}.issubset(loaded)
+    assert "pivot_eth" not in loaded
 
 
 def test_vwap_ema_exhaustion_and_symbol_timeframes():
