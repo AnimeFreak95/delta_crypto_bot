@@ -98,10 +98,16 @@ def test_dashboard_api_and_tv_webhook(tmp_path):
         assert key in payload
     assert payload["summary"]["initial_capital_usd"] == 1000.0
     assert "max_dd_pct" in payload["summary"]
+    assert payload["feed_diagnostics"]["ready_state"] == "CLOSED"
+    assert payload["feed_diagnostics"]["retry_count"] == 0
+    for key in ("daily_pnl_usd", "used_margin_pct", "total_open_risk_usd", "long_exposure_usd"):
+        assert key in payload["summary"]
 
     html_resp = client.get("/")
     assert html_resp.status_code == 200
     assert "learning-chart" in html_resp.text and "dd-chart" in html_resp.text
+    assert "$1,000.00" in html_resp.text
+    assert "window.__deltaInitialCapital = 1000.0" in html_resp.text
 
     # Reject bad secret
     bad = client.post(
@@ -177,6 +183,18 @@ def test_dashboard_api_and_tv_webhook(tmp_path):
     engine.store.close()
 
 
+def test_dashboard_feed_reconnect_control(tmp_path):
+    engine = TradingBotEngine(BotConfig(db_path=str(tmp_path / "feed-reconnect.db")))
+    calls = []
+    engine.reconnect_market_feed = lambda: calls.append("reconnect")
+    client = TestClient(create_app(engine))
+    response = client.post("/api/control/reconnect-feed")
+    assert response.status_code == 200
+    assert response.json() == {"reconnecting": True}
+    assert calls == ["reconnect"]
+    engine.store.close()
+
+
 def test_dashboard_state_exposes_freshness_and_open_position_risk(tmp_path):
     cfg = BotConfig(db_path=str(tmp_path / "dashboard-state.db"))
     engine = TradingBotEngine(cfg)
@@ -196,6 +214,18 @@ def test_dashboard_state_exposes_freshness_and_open_position_risk(tmp_path):
         timestamp=now - 5,
     )
     engine.last_scan_ts = now - 60
+    engine.ws_feed.last_error = "connection closed"
+    engine.ws_feed.last_close_code = 1006
+    engine.ws_feed.retry_count = 2
+    engine.ws_feed.last_message_ts = now - 3
+    engine.ws_feed.system_status = {
+        "status": "maintenance_scheduled",
+        "message": "Scheduled maintenance",
+        "ts": now - 4,
+    }
+    engine.ws_feed.connection_events.append(
+        {"ts": now - 3, "event": "disconnected", "error": "connection closed", "close_code": 1006}
+    )
     engine.store.upsert_position(
         Position(
             position_id="POS-dashboard-test",
@@ -244,6 +274,10 @@ def test_dashboard_state_exposes_freshness_and_open_position_risk(tmp_path):
     assert state["last_scan_ts"] == engine.last_scan_ts
     assert state["market_data"]["status"] == "fresh"
     assert state["market_data"]["ticker_count"] == 1
+    assert state["feed_diagnostics"]["close_code"] == 1006
+    assert state["feed_diagnostics"]["retry_count"] == 2
+    assert state["feed_diagnostics"]["system_status"]["status"] == "maintenance_scheduled"
+    assert state["feed_diagnostics"]["events"][0]["close_code"] == 1006
     position = state["open_positions"][0]
     assert position["mark_price"] == 105.0
     assert position["unrealized_pnl_usd"] == 5.0

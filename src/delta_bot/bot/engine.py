@@ -75,6 +75,7 @@ class TradingBotEngine:
         self.paused: bool = bool(self.store.get_kv("bot_paused", False))
         self.ws_feed = DeltaWebSocketFeed(ws_url=config.prod_ws_url)
         self._trade_lock = threading.RLock()
+        self._ws_restart_lock = threading.Lock()
         self._last_ws_eval_ts: Dict[str, float] = {}
         self._logged_signal_keys: Deque[tuple] = deque(maxlen=1000)
         self._stop_event = threading.Event()
@@ -90,6 +91,15 @@ class TradingBotEngine:
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         self.store.set_kv("bot_paused", paused)
+
+    def reconnect_market_feed(self) -> None:
+        """Restart the Delta ticker stream without changing bot pause state."""
+        with self._ws_restart_lock:
+            symbols = list(self.universe.products)
+            if not symbols:
+                symbols = list(self.universe.refresh_products())
+            self.ws_feed.stop_background()
+            self.ws_feed.start_background(symbols, on_update=self._on_ws_ticker)
 
     def submit_external_signal(self, sig: SignalCandidate) -> None:
         sig = self.learner.apply_learning(sig)

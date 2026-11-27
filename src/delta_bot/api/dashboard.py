@@ -170,6 +170,28 @@ def _position_dashboard_row(pos: Any, mark_price: float, now_ts: float) -> Dict[
             "current_r": round(pos.current_r_multiple(mark), 3),
             "held_hours": round(max(0.0, now_ts - pos.opened_ts) / 3600.0, 2),
             "entry_rationale": getattr(pos, "rationale", "") or "",
+            "risk_usd": round(
+                abs(pos.entry_price - pos.initial_stop_loss) * pos.initial_contracts * pos.contract_value,
+                4,
+            ),
+            "mfe_r": round(
+                max(
+                    0.0,
+                    ((pos.highest_favorable_price - pos.entry_price) if pos.side == "long" else
+                     (pos.entry_price - pos.highest_favorable_price))
+                    / max(abs(pos.entry_price - pos.initial_stop_loss), 1e-12),
+                ),
+                3,
+            ),
+            "mae_r": round(
+                max(
+                    0.0,
+                    ((pos.entry_price - pos.lowest_adverse_price) if pos.side == "long" else
+                     (pos.lowest_adverse_price - pos.entry_price))
+                    / max(abs(pos.entry_price - pos.initial_stop_loss), 1e-12),
+                ),
+                3,
+            ),
             "liquidation_distance_pct": (
                 round(abs(mark - pos.liquidation_price) / mark * 100.0, 2)
                 if mark > 0 and pos.liquidation_price > 0
@@ -211,6 +233,23 @@ def _build_state_payload(engine: TradingBotEngine) -> Dict[str, Any]:
         _position_dashboard_row(pos, prices.get(pos.symbol, pos.last_mark_price), now_ts)
         for pos in engine.store.load_positions(include_shadow=False)
     ]
+    daily_start_equity = float(engine.store.get_kv("daily_start_equity_usd", initial_cap))
+    total_open_risk_usd = sum(float(pos.get("risk_usd") or 0.0) for pos in open_positions)
+    long_exposure_usd = sum(
+        float(pos.get("contracts") or 0.0) * float(pos.get("contract_value") or 0.0) *
+        float(pos.get("mark_price") or 0.0)
+        for pos in open_positions if pos.get("side") == "long"
+    )
+    short_exposure_usd = sum(
+        float(pos.get("contracts") or 0.0) * float(pos.get("contract_value") or 0.0) *
+        float(pos.get("mark_price") or 0.0)
+        for pos in open_positions if pos.get("side") == "short"
+    )
+    risk_unit_usd = max(
+        float(acct["equity_usd"]) * engine.config.risk.risk_per_trade_pct / 100.0,
+        1e-12,
+    )
+    feed = engine.ws_feed
     learning_buckets = engine.store.get_all_learning_buckets()
     learning_curve = engine.learner.build_learning_curve(limit=1000)
     learnings_summary = engine.learner.build_learnings_summary()
@@ -294,6 +333,18 @@ def _build_state_payload(engine: TradingBotEngine) -> Dict[str, Any]:
             "win_rate_pct": win_rate_pct,
             "profit_factor": profit_factor,
             "total_fees_usd": total_fees,
+            "daily_pnl_usd": round(acct["equity_usd"] - daily_start_equity, 2),
+            "daily_start_equity_usd": round(daily_start_equity, 2),
+            "used_margin_pct": round(
+                (acct["used_margin_usd"] / acct["equity_usd"] * 100.0)
+                if acct["equity_usd"] > 0 else 0.0,
+                2,
+            ),
+            "total_open_risk_usd": round(total_open_risk_usd, 2),
+            "total_open_risk_r": round(total_open_risk_usd / risk_unit_usd, 3),
+            "long_exposure_usd": round(long_exposure_usd, 2),
+            "short_exposure_usd": round(short_exposure_usd, 2),
+            "net_directional_exposure_usd": round(long_exposure_usd - short_exposure_usd, 2),
         },
         "cycle": engine.last_cycle_summary,
         "server_ts": now_ts,
@@ -302,6 +353,16 @@ def _build_state_payload(engine: TradingBotEngine) -> Dict[str, Any]:
             "status": "stale" if market_data_stale else "fresh",
             "age_seconds": round(market_data_age, 1) if market_data_age is not None else None,
             "ticker_count": len(engine.latest_tickers),
+        },
+        "feed_diagnostics": {
+            "connected": bool(feed.connected),
+            "ready_state": feed.ready_state,
+            "last_error": feed.last_error or None,
+            "close_code": feed.last_close_code,
+            "retry_count": feed.retry_count,
+            "last_heartbeat_ts": feed.last_message_ts or None,
+            "system_status": feed.system_status,
+            "events": list(feed.connection_events),
         },
         "mode": engine.config.mode,
         "paused": engine.paused,
@@ -408,6 +469,14 @@ def create_app(engine: TradingBotEngine) -> FastAPI:
     def scan_now() -> Dict[str, Any]:
         return engine.run_once()
 
+    @app.post("/api/control/reconnect-feed")
+    def reconnect_feed() -> Dict[str, Any]:
+        try:
+            engine.reconnect_market_feed()
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Could not restart market feed: {exc}") from exc
+        return {"reconnecting": True}
+
     @app.post("/api/webhook/tradingview")
     def tv_webhook(
         payload: TradingViewWebhookPayload,
@@ -460,7 +529,12 @@ def create_app(engine: TradingBotEngine) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
-        return _DASHBOARD_HTML
+        capital = float(engine.config.initial_capital_usd)
+        return (
+            _DASHBOARD_HTML
+            .replace("__INITIAL_CAPITAL__", f"{capital:,.2f}")
+            .replace("__INITIAL_CAPITAL_VALUE__", str(capital))
+        )
 
     return app
 
