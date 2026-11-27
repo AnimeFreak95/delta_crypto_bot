@@ -1006,7 +1006,7 @@ function applyState(d) {
         : liqDistance != null && Number(liqDistance) < 15 ? 'warn' : '';
       const liqBuffer = liqDistance == null
         ? '—'
-        : `${dashboardUtils.numberOrDash(liqDistance, '%')} <span class="muted">(${escapeHtml(p.liquidation_price)})</span>`;
+        : `<span>${dashboardUtils.numberOrDash(liqDistance, '%')}</span><span class="cell-sub muted">(${dashboardUtils.formatPrice(p.liquidation_price)})</span>`;
       const tp1Hit = p.partial_tp_taken || (p.take_profit_1 != null &&
         (p.side === 'long' ? Number(p.mark_price) >= Number(p.take_profit_1) : Number(p.mark_price) <= Number(p.take_profit_1)));
       return `<tr class="position-live clickable" onclick="openPositionInspector(${idx})">
@@ -1014,20 +1014,17 @@ function applyState(d) {
         <td class="nowrap">${escapeHtml(p.strategy)} <span class="muted">${escapeHtml(p.timeframe)}</span></td>
         <td>${positionSideBadge}</td>
         <td class="num mono">${escapeHtml(p.contracts)}</td><td class="num mono">${escapeHtml(p.leverage)}x</td>
-        <td class="num mono nowrap"><span>Entry ${dashboardUtils.formatPrice(p.entry_price)}</span><span class="cell-sub">Mark ${dashboardUtils.formatPrice(p.mark_price)}</span></td>
+        <td class="num mono nowrap"><span>${dashboardUtils.formatPrice(p.entry_price)}</span><span class="cell-sub">${dashboardUtils.formatPrice(p.mark_price)}</span></td>
         <td class="num mono ${pnlClass}"><strong>${fmtUsd(p.unrealized_pnl_usd, true)}</strong> <span class="muted">${fmtSigned(p.current_r, 'R', 2)}</span></td>
         <td class="num mono neg">${dashboardUtils.formatPrice(p.stop_loss)}</td>
         <td class="num mono nowrap">
           <div class="target-stack" title="Estimated gross profit and return on margin; excludes fees and funding">
-            ${[
-              ['TP1', p.take_profit_1],
-              ['TP2', p.take_profit_2],
-            ].map(([label, target]) => {
+            ${[p.take_profit_1, p.take_profit_2].map(target => {
               const estimate = dashboardUtils.targetProfit(p, target);
               const profit = estimate ? fmtUsd(estimate.pnl, true) : '—';
               const returnPct = estimate ? fmtSigned(estimate.returnPct, '%', 2) : '—';
               const estimateClass = estimate && estimate.pnl < 0 ? 'neg' : 'pos';
-              return `<div class="target-level"><span>${label} (${dashboardUtils.formatPrice(target)})</span><span class="cell-sub ${estimate ? estimateClass : ''}">${profit} (${returnPct})</span></div>`;
+              return `<div class="target-level"><span>${dashboardUtils.formatPrice(target)}</span><span class="target-profit ${estimate ? estimateClass : ''}">${profit} (${returnPct})</span></div>`;
             }).join('')}
           </div>
         </td>
