@@ -143,6 +143,12 @@ function fmtSigned(value, suffix = '', decimals = 2) {
   return `${normalized < 0 ? '-' : normalized > 0 ? '+' : ''}${abs}${suffix}`;
 }
 
+function sideBadge(side) {
+  const isLong = String(side || '').toLowerCase() === 'long';
+  const label = isLong ? 'Long' : 'Short';
+  return `<span class="badge ${isLong ? 'badge-long' : 'badge-short'}" title="${label}" aria-label="${label}">${isLong ? 'L' : 'S'}</span>`;
+}
+
 function showAlert(message) {
   const el = document.getElementById('ui-alert');
   el.textContent = message;
@@ -472,7 +478,7 @@ function renderTrades() {
   </tr>` + (rows.length ? rows.map(t => {
     const dt = fmtIstDateTime(t.closed_ts);
     const shBadge = t.is_shadow ? ' <span class="badge badge-shadow">SHD</span>' : '';
-    const sideBadge = t.side === 'long' ? '<span class="badge badge-long">LONG</span>' : '<span class="badge badge-short">SHORT</span>';
+    const tradeSideBadge = sideBadge(t.side);
     const pnlCls = Number(t.net_pnl_usd) >= 0 ? 'pos' : 'neg';
     const rCls = Number(t.r_multiple) >= 0 ? 'pos' : 'neg';
     const entryReason = escapeHtml(t.entry_rationale || '—');
@@ -483,7 +489,7 @@ function renderTrades() {
     const rawIdx = cachedTrades.indexOf(t);
     return `<tr class="clickable" onclick="openTradeInspector(${rawIdx})">
       <td class="mono muted nowrap" title="${escapeHtml(timeTooltip(t.closed_ts))}">${dt}</td>
-      <td class="nowrap"><strong>${escapeHtml(t.symbol)}</strong> ${sideBadge}${shBadge}<span class="cell-sub mono">${escapeHtml(t.leverage)}x · ${escapeHtml(t.timeframe)}</span></td>
+      <td class="nowrap"><strong>${escapeHtml(t.symbol)}</strong> ${tradeSideBadge}${shBadge}<span class="cell-sub mono">${escapeHtml(t.leverage)}x · ${escapeHtml(t.timeframe)}</span></td>
       <td class="nowrap">${escapeHtml(t.strategy)}<span class="cell-sub">${escapeHtml(t.regime)}${patHint}</span></td>
       <td class="num mono nowrap">${escapeHtml(t.entry_price)} → ${escapeHtml(t.exit_price)}</td>
       <td class="num mono nowrap"><strong class="${pnlCls}">${fmtUsd(t.net_pnl_usd, true)}</strong><span class="cell-sub ${rCls}">${fmtSigned(t.r_multiple, 'R', 2)}</span></td>
@@ -877,11 +883,11 @@ function applyState(d) {
     (cachedSignals.length ? cachedSignals.map(sig => {
       const dt = fmtIstTime(sig.ts);
       const side = (sig.side || '').toLowerCase();
-      const sideBadge = side === 'long' ? '<span class="badge badge-long">LONG</span>' : '<span class="badge badge-short">SHORT</span>';
+      const signalSideBadge = sideBadge(side);
       const reason = escapeHtml(sig.rationale || sig.entry_reason || '—');
       return `<tr class="clickable" onclick="openSymbolInspector('${escapeHtml(sig.symbol)}')">
         <td class="mono muted nowrap" title="${escapeHtml(timeTooltip(sig.ts))}">${dt}</td>
-        <td class="nowrap"><strong>${escapeHtml(sig.symbol)}</strong> ${sideBadge}</td>
+        <td class="nowrap"><strong>${escapeHtml(sig.symbol)}</strong> ${signalSideBadge}</td>
         <td class="nowrap">${escapeHtml(sig.strategy || '—')} <span class="muted">${escapeHtml(sig.timeframe || '')}</span></td>
         <td class="num"><span class="signal-score">${dashboardUtils.numberOrDash(sig.effective_score ?? sig.raw_score, '', 0)}</span></td>
         <td class="nowrap"><strong>${escapeHtml(sig.status || 'UNKNOWN')}</strong>${sig.reason ? `<span class="cell-sub">${escapeHtml(sig.reason)}</span>` : ''}</td>
@@ -991,9 +997,9 @@ function applyState(d) {
   document.getElementById('position-summary').textContent =
     `${cachedPositions.length} open · uPnL ${fmtUsd(totalOpenPnl, true)}`;
   document.getElementById('open-pos').innerHTML =
-    '<tr><th>Symbol</th><th>Strategy · TF</th><th>Side</th><th class="num">Qty</th><th class="num">Lev</th><th class="num">Entry → Mark</th><th class="num">uPnL · R</th><th class="num">SL</th><th class="num">TP1 / TP2</th><th class="num">Liq. Buffer</th><th class="num">Held</th></tr>' +
+    '<tr><th>Symbol</th><th>Strategy · TF</th><th>Side</th><th class="num">Qty</th><th class="num">Lev</th><th class="num">Entry / Mark</th><th class="num">uPnL · R</th><th class="num">SL</th><th class="num" title="Estimated gross profit and return on margin; excludes fees and funding">TP1 / TP2 · Est. PnL</th><th class="num">Liq. Buffer</th><th class="num">Held</th></tr>' +
     (cachedPositions.length ? cachedPositions.map((p, idx) => {
-      const sideBadge = p.side === 'long' ? '<span class="badge badge-long">LONG</span>' : '<span class="badge badge-short">SHORT</span>';
+      const positionSideBadge = sideBadge(p.side);
       const pnlClass = Number(p.unrealized_pnl_usd) >= 0 ? 'pos' : 'neg';
       const liqDistance = p.liquidation_distance_pct;
       const liqClass = liqDistance != null && Number(liqDistance) < 8 ? 'danger'
@@ -1006,12 +1012,25 @@ function applyState(d) {
       return `<tr class="position-live clickable" onclick="openPositionInspector(${idx})">
         <td class="nowrap"><strong>${escapeHtml(p.symbol)}</strong></td>
         <td class="nowrap">${escapeHtml(p.strategy)} <span class="muted">${escapeHtml(p.timeframe)}</span></td>
-        <td>${sideBadge}</td>
+        <td>${positionSideBadge}</td>
         <td class="num mono">${escapeHtml(p.contracts)}</td><td class="num mono">${escapeHtml(p.leverage)}x</td>
-        <td class="num mono nowrap">${escapeHtml(p.entry_price)} → ${escapeHtml(p.mark_price)}</td>
+        <td class="num mono nowrap"><span>Entry ${dashboardUtils.formatPrice(p.entry_price)}</span><span class="cell-sub">Mark ${dashboardUtils.formatPrice(p.mark_price)}</span></td>
         <td class="num mono ${pnlClass}"><strong>${fmtUsd(p.unrealized_pnl_usd, true)}</strong> <span class="muted">${fmtSigned(p.current_r, 'R', 2)}</span></td>
-        <td class="num mono neg">${escapeHtml(p.stop_loss)}</td>
-        <td class="num mono nowrap">${escapeHtml(p.take_profit_1)} / ${escapeHtml(p.take_profit_2)}</td>
+        <td class="num mono neg">${dashboardUtils.formatPrice(p.stop_loss)}</td>
+        <td class="num mono nowrap">
+          <div class="target-stack" title="Estimated gross profit and return on margin; excludes fees and funding">
+            ${[
+              ['TP1', p.take_profit_1],
+              ['TP2', p.take_profit_2],
+            ].map(([label, target]) => {
+              const estimate = dashboardUtils.targetProfit(p, target);
+              const profit = estimate ? fmtUsd(estimate.pnl, true) : '—';
+              const returnPct = estimate ? fmtSigned(estimate.returnPct, '%', 2) : '—';
+              const estimateClass = estimate && estimate.pnl < 0 ? 'neg' : 'pos';
+              return `<div class="target-level"><span>${label} (${dashboardUtils.formatPrice(target)})</span><span class="cell-sub ${estimate ? estimateClass : ''}">${profit} (${returnPct})</span></div>`;
+            }).join('')}
+          </div>
+        </td>
         <td class="num mono nowrap liq-buffer ${liqClass}">${liqBuffer}</td>
         <td class="num mono nowrap">${escapeHtml(p.held_hours)}h${tp1Hit ? ' · <span class="pos">TP1 HIT</span>' : ''}${p.trailing_active ? ' · Trail' : ''}</td>
       </tr>`;
