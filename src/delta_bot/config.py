@@ -76,6 +76,7 @@ class StrategyParams(BaseModel):
     partial_tp_pct: float = 0.4
     trail_trigger_r: float = 1.0
     trail_atr_mult: float = 1.5
+    use_session_filter: bool = False
 
     def timeframes_for(self, symbol: str) -> List[str]:
         return self.symbol_timeframes.get(symbol.upper(), self.timeframes)

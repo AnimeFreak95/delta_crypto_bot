@@ -80,7 +80,8 @@ class BotStore:
                 lowest_adverse_price REAL NOT NULL,
                 trailing_active INTEGER NOT NULL,
                 is_shadow INTEGER NOT NULL,
-                last_mark_price REAL NOT NULL
+                last_mark_price REAL NOT NULL,
+                rationale TEXT NOT NULL DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS trades (
@@ -115,7 +116,8 @@ class BotStore:
                 indicators_json TEXT NOT NULL,
                 raw_score REAL NOT NULL,
                 effective_score REAL NOT NULL,
-                is_shadow INTEGER NOT NULL
+                is_shadow INTEGER NOT NULL,
+                rationale TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_trades_closed ON trades(closed_ts DESC);
             CREATE INDEX IF NOT EXISTS idx_trades_bucket ON trades(strategy, regime, timeframe);
@@ -178,6 +180,10 @@ class BotStore:
             CREATE INDEX IF NOT EXISTS idx_webhook_events_received ON webhook_events(received_ts);
             """
         )
+        for tbl in ("positions", "trades"):
+            cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+            if "rationale" not in cols:
+                self._conn.execute(f"ALTER TABLE {tbl} ADD COLUMN rationale TEXT NOT NULL DEFAULT ''")
         self._conn.commit()
 
     def get_kv(self, key: str, default: Any = None) -> Any:
@@ -230,8 +236,8 @@ class BotStore:
                     fees_paid_usd, funding_paid_usd, realized_partial_pnl_usd, regime, session,
                     candle_patterns_json, indicators_json, raw_score, effective_score,
                     highest_favorable_price, lowest_adverse_price, trailing_active, is_shadow,
-                    last_mark_price
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    last_mark_price, rationale
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(position_id) DO UPDATE SET
                     contracts = excluded.contracts,
                     stop_loss = excluded.stop_loss,
@@ -244,7 +250,8 @@ class BotStore:
                     highest_favorable_price = excluded.highest_favorable_price,
                     lowest_adverse_price = excluded.lowest_adverse_price,
                     trailing_active = excluded.trailing_active,
-                    last_mark_price = excluded.last_mark_price
+                    last_mark_price = excluded.last_mark_price,
+                    rationale = excluded.rationale
                 """,
                 (
                     pos.position_id,
@@ -287,6 +294,7 @@ class BotStore:
                     int(pos.trailing_active),
                     int(pos.is_shadow),
                     pos.last_mark_price,
+                    pos.rationale,
                 ),
             )
             self._conn.commit()
@@ -344,6 +352,7 @@ class BotStore:
                         trailing_active=bool(r["trailing_active"]),
                         is_shadow=bool(r["is_shadow"]),
                         last_mark_price=float(r["last_mark_price"]),
+                        rationale=str(r["rationale"]) if "rationale" in r.keys() else "",
                     )
                 )
             return out
@@ -358,8 +367,8 @@ class BotStore:
                     leverage, margin_used_usd, opened_ts, closed_ts, exit_reason,
                     gross_pnl_usd, fees_usd, funding_usd, net_pnl_usd, r_multiple, mae_r, mfe_r,
                     regime, session, candle_patterns_json, indicators_json, raw_score,
-                    effective_score, is_shadow
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    effective_score, is_shadow, rationale
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     t.trade_id,
@@ -394,6 +403,7 @@ class BotStore:
                     t.raw_score,
                     t.effective_score,
                     int(t.is_shadow),
+                    t.rationale,
                 ),
             )
             self._conn.commit()

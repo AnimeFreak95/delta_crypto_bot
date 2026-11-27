@@ -153,10 +153,9 @@
       "enabled": true,
       "timeframes": ["1m", "5m", "15m"],
       "symbol_timeframes": {
-        "BTCUSD": ["1m"],
-        "ETHUSD": ["1m"],
-        "XAUTUSD": ["1m"],
-        "SLVONUSD": ["1m"]
+        "DOGEUSD": ["15m"],
+        "XRPUSD": ["15m"],
+        "XAUTUSD": ["5m"]
       },
       "max_hold_hours": 3.25,
       "partial_tp_r": 1.5,
@@ -168,8 +167,9 @@
       "enabled": true,
       "timeframes": ["1m", "5m", "15m"],
       "symbol_timeframes": {
-        "SLVONUSD": ["1m"],
-        "BTCUSD": ["1m"]
+        "ETHUSD": ["15m"],
+        "BTCUSD": ["5m"],
+        "SLVONUSD": ["5m"]
       },
       "max_hold_hours": 3.25,
       "partial_tp_r": 1.5,

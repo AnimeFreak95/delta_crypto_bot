@@ -197,4 +197,46 @@ def test_adaptive_learner_throttles_losers_and_recovers_on_shadow_wins():
     assert len(summary["insights"]) >= 1
     assert len(summary["by_session"]) >= 1
     assert len(summary["by_symbol"]) >= 1
+
+    # Non-trailing fixed-target strategies (trail_trigger_r >= 5.0) must not be overridden by MFE calibration
+    store.upsert_learning_bucket(
+        {
+            "bucket_key": "pivot_doge|ranging|15m",
+            "strategy": "pivot_doge",
+            "regime": "ranging",
+            "timeframe": "15m",
+            "total_trades": 10,
+            "wins": 4,
+            "decayed_expectancy_r": 0.1,
+            "avg_mfe_r": 2.0,
+            "avg_mae_r": 0.8,
+            "learned_multiplier": 1.05,
+            "throttled": False,
+            "shadow_trades_since_throttle": 0,
+            "recommended_trail_trigger_r": 1.1,
+            "updated_ts": time.time(),
+        }
+    )
+    fixed_target_sig = SignalCandidate(
+        symbol="DOGEUSD",
+        product_id=1,
+        strategy="pivot_doge",
+        style="scalp",
+        timeframe="15m",
+        side="long",
+        entry_price=0.2,
+        stop_loss=0.19,
+        take_profit_1=0.215,
+        take_profit_2=0.215,
+        atr=0.005,
+        raw_score=65.0,
+        regime="ranging",
+        session="london",
+        candle_patterns=[],
+        indicators_summary={},
+        rationale="fixed target test",
+        trail_trigger_r=10.0,
+    )
+    adapted_fixed = learner.apply_learning(fixed_target_sig)
+    assert adapted_fixed.trail_trigger_r == 10.0
     store.close()

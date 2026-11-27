@@ -141,7 +141,7 @@ class WalkForwardBacktester:
 
         peak_eq = self.config.initial_capital_usd
         max_dd_pct = 0.0
-        htf_map = {"5m": "1h", "15m": "1h", "1h": "4h", "4h": "4h"}
+        htf_map = {"1m": "1h", "5m": "1h", "15m": "1h", "1h": "4h", "4h": "4h"}
 
         # Track most recent known price per symbol for accurate portfolio equity
         last_prices: Dict[str, float] = {}
@@ -272,11 +272,7 @@ class WalkForwardBacktester:
                             volumes=full_htf.volumes[h_start:idx_h],
                         )
 
-                regime = (
-                    classify_regime(sub.highs, sub.lows, sub.closes)
-                    if any(strat.requires_regime for strat in timeframe_strategies)
-                    else "ranging"
-                )
+                regime = classify_regime(sub.highs, sub.lows, sub.closes)
                 session = classify_session(bar_ts)
                 for strat in timeframe_strategies:
                     sig = strat.evaluate(sub, spec, ticker=None, regime=regime, session=session, htf_series=htf_ser)

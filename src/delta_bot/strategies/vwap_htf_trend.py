@@ -7,7 +7,8 @@ from typing import Optional
 
 import numpy as np
 
-from delta_bot.analysis.indicators import atr, ema, rsi, session_vwap
+from delta_bot.analysis.indicators import adx, analyze_market_structure, atr, ema, relative_volume, rsi, session_vwap
+from delta_bot.analysis.patterns import detect_candle_patterns
 from delta_bot.config import StrategyParams
 from delta_bot.models import CandleSeries, ProductSpec, RegimeType, SignalCandidate, TickerSnapshot
 from delta_bot.strategies.base import BaseStrategy
@@ -40,7 +41,9 @@ class VwapHtfTrendStrategy(BaseStrategy):
         session: str,
         htf_series: Optional[CandleSeries] = None,
     ) -> Optional[SignalCandidate]:
-        if len(series) < 55 or not self._in_session(float(series.timestamps[-1])):
+        if len(series) < 55 or regime == "high_vol_chop":
+            return None
+        if getattr(self.params, "use_session_filter", False) and not self._in_session(float(series.timestamps[-1])):
             return None
         if htf_series is None or len(htf_series) < 200:
             return None
@@ -50,16 +53,22 @@ class VwapHtfTrendStrategy(BaseStrategy):
         local_ema = ema(c, 50)
         local_rsi = rsi(c, 14)
         atr_values = atr(h, l, c, 14)
+        adx_arr, _, _ = adx(h, l, c, 14)
+        rvol_arr = relative_volume(v, 20)
         htf_ema = ema(htf_series.closes, 200)
+        structure = analyze_market_structure(h, l, c, left=3, right=3)
+        patterns = detect_candle_patterns(o, h, l, c, local_rsi, structure)
 
         vwap_now = float(vwap_values[-1])
         vwap_prev = float(vwap_values[-6])
         close_now = float(c[-1])
         open_now = float(o[-1])
         atr_now = float(atr_values[-1])
+        adx_now = float(adx_arr[-1])
+        rvol_now = float(rvol_arr[-1])
         htf_close = float(htf_series.closes[-1])
         htf_ema_now = float(htf_ema[-1])
-        if atr_now <= 0.0 or not np.isfinite(htf_ema_now):
+        if atr_now <= 0.0 or not np.isfinite(htf_ema_now) or adx_now < 16.0 or rvol_now < 0.9:
             return None
 
         tolerance = vwap_now * 0.0012
@@ -103,6 +112,20 @@ class VwapHtfTrendStrategy(BaseStrategy):
         ):
             return None
 
+        score = 60.0
+        if adx_now >= 22.0:
+            score += 6.0
+        if rvol_now >= 1.3:
+            score += 6.0
+        if self._in_session(float(series.timestamps[-1])):
+            score += 5.0
+        if (side == "long" and regime == "trending_up") or (side == "short" and regime == "trending_down"):
+            score += 6.0
+        pat_score = patterns.bull_score if side == "long" else patterns.bear_score
+        matched = patterns.bull_patterns if side == "long" else patterns.bear_patterns
+        if pat_score > 0:
+            score += min(10.0, pat_score * 0.6)
+
         return SignalCandidate(
             symbol=spec.symbol,
             product_id=spec.product_id,
@@ -115,18 +138,23 @@ class VwapHtfTrendStrategy(BaseStrategy):
             take_profit_1=target,
             take_profit_2=target,
             atr=atr_now,
-            raw_score=68.0,
+            raw_score=float(np.clip(score, 0.0, 95.0)),
             regime=regime,
             session=session,
-            candle_patterns=[],
+            candle_patterns=matched,
             indicators_summary={
                 "vwap": round(vwap_now, 6),
                 "ema_local": round(float(local_ema[-1]), 6),
                 "ema_htf": round(htf_ema_now, 6),
                 "rsi": round(float(local_rsi[-1]), 2),
+                "adx": round(adx_now, 2),
+                "rvol": round(rvol_now, 2),
                 "atr": round(atr_now, 6),
             },
-            rationale=f"Session VWAP reclaim with completed HTF trend confirmation on {series.timeframe}",
+            rationale=(
+                f"Session VWAP reclaim ({side.upper()}) with HTF EMA200 confirmation on {series.timeframe} "
+                f"(ADX={adx_now:.1f}, RVOL={rvol_now:.2f})"
+            ),
             funding_rate_pct=ticker.funding_rate_pct if ticker else 0.0,
             max_hold_hours=self.params.max_hold_hours,
             partial_tp_pct=1.0,

@@ -6,6 +6,7 @@ import argparse
 import logging
 import signal
 import sys
+import threading
 import uvicorn
 
 from delta_bot.api.dashboard import create_app
@@ -50,8 +51,9 @@ def main() -> None:
 
     engine.start_background()
     if args.no_dashboard:
-        while True:
-            signal.pause()
+        stop_wait = threading.Event()
+        while not stop_wait.is_set():
+            stop_wait.wait(timeout=1.0)
     else:
         app = create_app(engine)
         uvicorn.run(app, host=cfg.dashboard_host, port=cfg.dashboard_port, log_level="info")

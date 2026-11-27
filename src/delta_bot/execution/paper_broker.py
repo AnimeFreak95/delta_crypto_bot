@@ -129,6 +129,7 @@ class PaperBroker:
             trailing_active=False,
             is_shadow=is_shadow,
             last_mark_price=fill_price,
+            rationale=sig.rationale,
         )
         self.store.upsert_position(pos)
         logger.info(
@@ -240,6 +241,7 @@ class PaperBroker:
             raw_score=pos.raw_score,
             effective_score=pos.effective_score,
             is_shadow=pos.is_shadow,
+            rationale=pos.rationale,
         )
         self.store.delete_position(pos.position_id)
         self.store.insert_trade(trade)
@@ -256,6 +258,22 @@ class PaperBroker:
             trade.r_multiple,
         )
         return trade
+
+    def close_position_manual(
+        self,
+        position_id: str,
+        mark_price: float,
+        spec: Optional[ProductSpec],
+        ticker: Optional[TickerSnapshot] = None,
+        now_ts: Optional[float] = None,
+    ) -> Optional[TradeRecord]:
+        """Manually close an open paper/shadow position at current mark price."""
+        ts = now_ts if now_ts is not None else time.time()
+        for pos in self.get_open_positions(include_shadow=True):
+            if pos.position_id == position_id:
+                px = mark_price if mark_price > 0 else (pos.last_mark_price or pos.entry_price)
+                return self._close_position(pos, px, "MANUAL", spec, ts, ticker)
+        return None
 
     def process_market_ticks(
         self,

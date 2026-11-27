@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 import numpy as np
 
-from delta_bot.analysis.indicators import adx, analyze_market_structure, atr, ema
+from delta_bot.analysis.indicators import adx, analyze_market_structure, atr, ema, rsi
 from delta_bot.analysis.patterns import detect_candle_patterns
 from delta_bot.config import StrategyParams
 from delta_bot.models import CandleSeries, ProductSpec, RegimeType, SignalCandidate, TickerSnapshot
@@ -97,8 +97,9 @@ class SupertrendFlipStrategy(BaseStrategy):
             side, float(c[-1]), atr_now, structure, spec, 0.008, 0.035, 1.8, 3.2,
             self.params.partial_tp_r, 2.5, 0.4,
         )
+        rsi_vals = rsi(c, 14)
         patterns = detect_candle_patterns(
-            series.opens, h, l, c, np.full(len(c), 50.0), structure
+            series.opens, h, l, c, rsi_vals, structure
         )
         matched = patterns.bull_patterns if side == "long" else patterns.bear_patterns
         return SignalCandidate(

@@ -188,6 +188,7 @@ class Position:
     trailing_active: bool = False
     is_shadow: bool = False
     last_mark_price: float = 0.0
+    rationale: str = ""
 
     def unrealized_pnl(self, current_price: float) -> float:
         qty = self.contracts * self.contract_value
@@ -238,3 +239,4 @@ class TradeRecord:
     raw_score: float
     effective_score: float
     is_shadow: bool = False
+    rationale: str = ""

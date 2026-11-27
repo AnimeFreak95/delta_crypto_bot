@@ -287,6 +287,78 @@ def test_dashboard_lists_configured_active_and_disabled_strategies(tmp_path):
     assert "Strategy Status" in html
     assert 'id="trades-tbl"' in html
     assert "#trades-tbl{font-size:13px}" in html
+    assert 'id="drawer-chart"' in html
+    assert 'id="cmd-backdrop"' in html
+    assert client.get("/static/dashboard.css").status_code == 200
+    assert client.get("/static/dashboard.js").status_code == 200
+    engine.store.close()
+
+
+def test_dashboard_manual_close_and_persisted_rationale(tmp_path):
+    from delta_bot.models import ApprovedOrderPlan, ProductSpec, SignalCandidate
+
+    cfg = BotConfig(db_path=str(tmp_path / "manual-close.db"))
+    engine = TradingBotEngine(cfg)
+    spec = ProductSpec(
+        product_id=14823,
+        symbol="SOLUSD",
+        description="Solana perp",
+        contract_type="perpetual_futures",
+        contract_value=1.0,
+        tick_size=0.01,
+        maker_fee_rate=0.0002,
+        taker_fee_rate=0.0005,
+        initial_margin_pct=1.0,
+        maintenance_margin_pct=0.5,
+        max_exchange_leverage=50.0,
+        settling_asset="USD",
+    )
+    engine.universe.products["SOLUSD"] = spec
+    sig = SignalCandidate(
+        symbol="SOLUSD",
+        product_id=14823,
+        strategy="scalp_vwap",
+        style="scalp",
+        timeframe="15m",
+        side="long",
+        entry_price=100.0,
+        stop_loss=98.0,
+        take_profit_1=103.0,
+        take_profit_2=105.0,
+        atr=1.0,
+        raw_score=76.0,
+        regime="trending_up",
+        session="london",
+        candle_patterns=["BULLISH_ENGULFING"],
+        indicators_summary={"adx": 24.5},
+        rationale="Persisted VWAP reclaim reason",
+    )
+    plan = ApprovedOrderPlan(
+        signal=sig,
+        contracts=2,
+        notional_usd=200.0,
+        leverage=10.0,
+        margin_used_usd=20.0,
+        risk_usd=4.0,
+        liquidation_price=90.5,
+    )
+    pos = engine.broker.open_position(plan, spec, now_ts=time.time())
+    client = TestClient(create_app(engine))
+
+    state_open = client.get("/api/state").json()
+    assert state_open["open_positions"][0]["entry_rationale"] == "Persisted VWAP reclaim reason"
+
+    close_resp = client.post(f"/api/positions/{pos.position_id}/close")
+    assert close_resp.status_code == 200
+    assert close_resp.json()["closed"] is True
+
+    state_closed = client.get("/api/state").json()
+    assert len(state_closed["open_positions"]) == 0
+    assert state_closed["recent_trades"][0]["entry_rationale"] == "Persisted VWAP reclaim reason"
+    assert state_closed["recent_trades"][0]["exit_reason"] == "MANUAL"
+
+    bad_tf = client.get("/api/candles/SOLUSD?timeframe=invalid")
+    assert bad_tf.status_code == 422
     engine.store.close()
 
 

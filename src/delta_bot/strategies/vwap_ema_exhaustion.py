@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Optional
 import numpy as np
 
-from delta_bot.analysis.indicators import atr, ema, rsi, session_vwap
+from delta_bot.analysis.indicators import adx, analyze_market_structure, atr, ema, rsi, session_vwap
+from delta_bot.analysis.patterns import detect_candle_patterns
 from delta_bot.config import StrategyParams
 from delta_bot.models import CandleSeries, ProductSpec, RegimeType, SignalCandidate, TickerSnapshot
 from delta_bot.strategies.base import BaseStrategy
@@ -195,6 +196,15 @@ class VwapEmaExhaustionStrategy(BaseStrategy):
         if matched_side is None or exh_idx is None:
             return None
 
+        # Guard against fading runaway HTF trends (mirrors ScalpLiquiditySweepStrategy)
+        if htf_series is not None and len(htf_series) >= 55:
+            htf_adx, htf_pdi, htf_mdi = adx(htf_series.highs, htf_series.lows, htf_series.closes, 14)
+            if float(htf_adx[-1]) >= 28.0:
+                if matched_side == "long" and htf_mdi[-1] > htf_pdi[-1]:
+                    return None
+                if matched_side == "short" and htf_pdi[-1] > htf_mdi[-1]:
+                    return None
+
         if matched_side == "short":
             raw_sl = float(h[exh_idx]) + sl_buf_atr * atr_now
             dist = max(min_sl_atr * atr_now, min(max_sl_atr * atr_now, raw_sl - close_now))
@@ -214,11 +224,22 @@ class VwapEmaExhaustionStrategy(BaseStrategy):
 
         vwap_now = float(vwap_arr[-1])
         rsi_now = float(rsi_arr[-1])
-        score = 68.0
+        structure = analyze_market_structure(h, l, c, left=3, right=3)
+        patterns = detect_candle_patterns(o, h, l, c, rsi_arr, structure)
+        matched_pats = list(patterns.bull_patterns if matched_side == "long" else patterns.bear_patterns)
+        if "EXHAUSTION_WICK_REVERSAL" not in matched_pats:
+            matched_pats.insert(0, "EXHAUSTION_WICK_REVERSAL")
+
+        score = 64.0
         if (matched_side == "short" and rsi_now >= 70.0) or (matched_side == "long" and rsi_now <= 30.0):
             score += 7.0
         if float(v[exh_idx]) >= float(vol_sma[exh_idx]) * 1.5:
+            score += 6.0
+        if regime == "ranging":
             score += 5.0
+        pat_bonus = patterns.bull_score if matched_side == "long" else patterns.bear_score
+        if pat_bonus > 0:
+            score += min(8.0, pat_bonus * 0.5)
 
         return SignalCandidate(
             symbol=spec.symbol,
@@ -235,7 +256,7 @@ class VwapEmaExhaustionStrategy(BaseStrategy):
             raw_score=min(95.0, score),
             regime=regime,
             session=session,
-            candle_patterns=["EXHAUSTION_WICK_REVERSAL"],
+            candle_patterns=matched_pats,
             indicators_summary={
                 "vwap": round(vwap_now, 6),
                 "ema9": round(float(ema9_arr[-1]), 6),

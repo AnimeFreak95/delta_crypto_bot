@@ -127,7 +127,7 @@ class AdaptiveLearner:
                 if shadow_exp > 0.10:
                     throttled = False
                     shadow_count = 0
-                    mult = max(0.85, mult)
+                    mult = max(0.85, min(1.15, 1.0 + 0.45 * shadow_exp))
                     self.store.log_learning_event(
                         bkey,
                         "BUCKET_RECOVERED_FROM_SHADOW",
@@ -174,7 +174,7 @@ class AdaptiveLearner:
 
         mult = float(bucket["learned_multiplier"]) if bucket else 1.0
         throttled = bool(bucket["throttled"]) if bucket else False
-        if bucket and bucket.get("recommended_trail_trigger_r"):
+        if bucket and bucket.get("recommended_trail_trigger_r") and signal.trail_trigger_r < 5.0:
             signal.trail_trigger_r = float(bucket["recommended_trail_trigger_r"])
 
         # Symbol affinity check (penalize chronic wick-stopout coins softly, never ban permanently)
@@ -221,6 +221,7 @@ class AdaptiveLearner:
                 {
                     "trade_num": idx,
                     "ts": ts_int,
+                    "closed_ts": float(t["closed_ts"]),
                     "symbol": t["symbol"],
                     "strategy": t["strategy"],
                     "r_multiple": round(r_val, 3),
