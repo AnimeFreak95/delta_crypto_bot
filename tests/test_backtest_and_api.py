@@ -290,7 +290,9 @@ def test_dashboard_lists_configured_active_and_disabled_strategies(tmp_path):
     assert 'id="drawer-chart"' in html
     assert 'id="cmd-backdrop"' in html
     assert client.get("/static/dashboard.css").status_code == 200
-    assert client.get("/static/dashboard.js").status_code == 200
+    js_resp = client.get("/static/dashboard.js")
+    assert js_resp.status_code == 200
+    assert "Closed (IST)" in js_resp.text and "IST_OFFSET_SEC" in js_resp.text
     engine.store.close()
 
 

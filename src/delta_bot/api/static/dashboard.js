@@ -1,8 +1,48 @@
 // Delta India Terminal — Client Runtime
+const IST_OFFSET_SEC = 19800; // Asia/Kolkata (UTC+05:30, no DST)
+
+function toIstDate(unixSec) {
+  return new Date((Number(unixSec || 0) + IST_OFFSET_SEC) * 1000);
+}
+
+function fmtIstDateTime(unixSec) {
+  const iso = toIstDate(unixSec).toISOString();
+  return `${iso.slice(5, 10)} ${iso.slice(11, 16)}`;
+}
+
+function fmtIstTime(unixSec) {
+  return toIstDate(unixSec).toISOString().slice(11, 16);
+}
+
+function fmtIstChartTime(time) {
+  const sec = typeof time === 'number'
+    ? time
+    : Date.UTC(time.year, time.month - 1, time.day) / 1000;
+  const iso = toIstDate(sec).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} IST`;
+}
+
+function fmtIstTickMark(time, tickMarkType) {
+  const sec = typeof time === 'number'
+    ? time
+    : Date.UTC(time.year, time.month - 1, time.day) / 1000;
+  const iso = toIstDate(sec).toISOString();
+  if (tickMarkType === 0) return iso.slice(0, 4);
+  if (tickMarkType === 1 || tickMarkType === 2) return iso.slice(5, 10);
+  if (tickMarkType === 4) return iso.slice(11, 19);
+  return iso.slice(11, 16);
+}
+
 const chartOpts = {
   layout: { background: { color: '#0c0c0f' }, textColor: '#8b8b97', fontSize: 11 },
   grid: { vertLines: { color: '#18181d' }, horzLines: { color: '#18181d' } },
-  timeScale: { timeVisible: true, secondsVisible: false, borderColor: '#23232a' },
+  localization: { timeFormatter: fmtIstChartTime },
+  timeScale: {
+    timeVisible: true,
+    secondsVisible: false,
+    borderColor: '#23232a',
+    tickMarkFormatter: fmtIstTickMark,
+  },
   rightPriceScale: { borderColor: '#23232a' },
 };
 
@@ -230,11 +270,11 @@ function renderTrades() {
 
   const tbl = document.getElementById('trades-tbl');
   tbl.innerHTML = `<tr>
-    <th>Closed (UTC)</th><th>Contract</th><th>Strategy · Regime</th><th class="num">Entry → Exit</th>
+    <th>Closed (IST)</th><th>Contract</th><th>Strategy · Regime</th><th class="num">Entry → Exit</th>
     <th class="num">Net PnL · R</th><th class="num">MFE / MAE</th><th class="num">Fees</th>
     <th>Exit</th><th>Entry Reason</th>
   </tr>` + (rows.length ? rows.map(t => {
-    const dt = new Date(t.closed_ts * 1000).toISOString().slice(5, 16).replace('T', ' ');
+    const dt = fmtIstDateTime(t.closed_ts);
     const shBadge = t.is_shadow ? ' <span class="badge badge-shadow">SHD</span>' : '';
     const sideBadge = t.side === 'long' ? '<span class="badge badge-long">LONG</span>' : '<span class="badge badge-short">SHORT</span>';
     const pnlCls = Number(t.net_pnl_usd) >= 0 ? 'pos' : 'neg';
@@ -518,9 +558,9 @@ function applyState(d) {
   cachedSignals = d.recent_signals || [];
   document.getElementById('sig-count').textContent = `${cachedSignals.length} signals`;
   document.getElementById('signal-feed').innerHTML =
-    '<tr><th>Time</th><th>Contract</th><th>Strategy</th><th class="num">Score</th><th>Decision</th><th>Rationale</th></tr>' +
+    '<tr><th>Time (IST)</th><th>Contract</th><th>Strategy</th><th class="num">Score</th><th>Decision</th><th>Rationale</th></tr>' +
     (cachedSignals.length ? cachedSignals.map(sig => {
-      const dt = new Date((sig.ts || 0) * 1000).toISOString().slice(11, 16);
+      const dt = fmtIstTime(sig.ts);
       const side = (sig.side || '').toLowerCase();
       const sideBadge = side === 'long' ? '<span class="badge badge-long">LONG</span>' : '<span class="badge badge-short">SHORT</span>';
       const reason = escapeHtml(sig.rationale || sig.entry_reason || '—');
