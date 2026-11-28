@@ -186,6 +186,7 @@ class MarketScanner:
 
         raw_signals: List[SignalCandidate] = []
         htf_map = {"1m": "1h", "5m": "1h", "15m": "1h", "1h": "4h", "4h": "4h"}
+        blocked_sessions = {s.lower() for s in self.config.scanner.blocked_sessions}
 
         for snap in candidates:
             spec = self.universe.get_spec(snap.symbol)
@@ -200,6 +201,8 @@ class MarketScanner:
                     htf_series = candle_cache.get((snap.symbol, htf_map.get(tf, "1h")))
                     regime = classify_regime(series.highs, series.lows, series.closes)
                     session = classify_session(float(series.timestamps[-1]))
+                    if session.lower() in blocked_sessions:
+                        continue
                     sig = strat.evaluate(
                         series=series,
                         spec=spec,

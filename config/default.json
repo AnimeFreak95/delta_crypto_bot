@@ -23,7 +23,8 @@
     "excluded_symbols": [],
     "pinned_symbols": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "XAUTUSD", "PAXGUSD", "SLVONUSD"],
     "min_signal_score": 58.0,
-    "candle_lookback_bars": 260
+    "candle_lookback_bars": 260,
+    "blocked_sessions": ["asia"]
   },
   "risk": {
     "risk_per_trade_pct": 1.25,
@@ -36,7 +37,8 @@
     "hard_drawdown_pct": 15.0,
     "min_liq_buffer_mult": 1.5,
     "consecutive_loss_cooldown_bars": 3,
-    "symbol_cooldown_minutes": 30
+    "symbol_cooldown_minutes": 30,
+    "breakeven_trigger_r": 1.0
   },
   "strategies": {
     "scalp_vwap": {
@@ -150,7 +152,7 @@
       "trail_atr_mult": 2.1
     },
     "pivot_doge": {
-      "enabled": true,
+      "enabled": false,
       "timeframes": ["15m"],
       "only_symbol_timeframes": true,
       "symbol_timeframes": {

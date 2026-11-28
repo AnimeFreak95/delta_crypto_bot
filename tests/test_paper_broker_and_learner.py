@@ -305,3 +305,76 @@ def test_rejection_counterfactual_tracking_and_analytics():
     assert analytics["by_reason"][0]["reason"] == "Max open positions (4) reached"
     assert analytics["by_reason"][0]["verdict"] == "MISSED_ALPHA"
     store.close()
+
+
+def test_early_breakeven_protection_at_1r():
+    from delta_bot.models import TickerSnapshot
+
+    cfg = BotConfig(db_path=":memory:", initial_capital_usd=1000.0)
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+    broker = PaperBroker(cfg, store, learner)
+    spec = _spec()
+
+    sig = SignalCandidate(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        strategy="vwap_ema_exhaustion",
+        style="scalp",
+        timeframe="15m",
+        side="long",
+        entry_price=100.0,
+        stop_loss=98.0,
+        take_profit_1=103.0,
+        take_profit_2=105.0,
+        atr=1.0,
+        raw_score=80.0,
+        regime="ranging",
+        session="london_ny_overlap",
+        candle_patterns=[],
+        indicators_summary={},
+        rationale="breakeven 1r test",
+        trail_trigger_r=1.5,
+    )
+    pos = broker.open_shadow_position(sig, spec, now_ts=1700000000.0)
+    assert pos.stop_loss == 98.0
+
+    # Price reaches +1.05R (102.10) -> SL must move to breakeven + fee buffer (>100.0)
+    tick_1r = TickerSnapshot(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        mark_price=102.1,
+        spot_price=102.1,
+        best_bid=102.1,
+        best_ask=102.1,
+        volume_contracts=100.0,
+        turnover_usd=5_000_000.0,
+        oi_usd=100_000.0,
+        funding_rate_pct=0.0,
+        price_change_24h_pct=1.0,
+        timestamp=1700000060.0,
+    )
+    closed = broker.process_market_ticks({spec.symbol: tick_1r}, {spec.symbol: spec}, now_ts=1700000060.0)
+    assert closed == []
+    updated = store.load_positions(include_shadow=True)[0]
+    assert updated.stop_loss >= 100.1
+
+    # Price reverses back to 99.9 -> exits at BREAKEVEN_SL instead of full -1R STOP_LOSS
+    tick_rev = TickerSnapshot(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        mark_price=99.9,
+        spot_price=99.9,
+        best_bid=99.9,
+        best_ask=99.9,
+        volume_contracts=100.0,
+        turnover_usd=5_000_000.0,
+        oi_usd=100_000.0,
+        funding_rate_pct=0.0,
+        price_change_24h_pct=0.0,
+        timestamp=1700000120.0,
+    )
+    closed_rev = broker.process_market_ticks({spec.symbol: tick_rev}, {spec.symbol: spec}, now_ts=1700000120.0)
+    assert len(closed_rev) == 1
+    assert closed_rev[0].exit_reason == "BREAKEVEN_SL"
+    store.close()

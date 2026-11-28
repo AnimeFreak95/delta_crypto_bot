@@ -51,6 +51,7 @@ class ScannerConfig(BaseModel):
     )
     min_signal_score: float = 58.0
     candle_lookback_bars: int = 260
+    blocked_sessions: List[str] = Field(default_factory=lambda: ["asia"])
 
 
 class RiskConfig(BaseModel):
@@ -65,6 +66,7 @@ class RiskConfig(BaseModel):
     min_liq_buffer_mult: float = 1.5
     consecutive_loss_cooldown_bars: int = 3
     symbol_cooldown_minutes: int = 30
+    breakeven_trigger_r: float = 1.0
 
 
 class StrategyParams(BaseModel):

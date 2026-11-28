@@ -330,7 +330,10 @@ class PaperBroker:
 
             # 2. Stop Loss check
             if (pos.side == "long" and px <= pos.stop_loss) or (pos.side == "short" and px >= pos.stop_loss):
-                reason = "TRAILING_SL" if pos.trailing_active else ("BREAKEVEN_SL" if pos.partial_tp_taken else "STOP_LOSS")
+                is_be = (pos.side == "long" and pos.stop_loss >= pos.entry_price) or (
+                    pos.side == "short" and pos.stop_loss <= pos.entry_price
+                )
+                reason = "TRAILING_SL" if pos.trailing_active else ("BREAKEVEN_SL" if (pos.partial_tp_taken or is_be) else "STOP_LOSS")
                 closed.append(self._close_position(pos, pos.stop_loss, reason, spec, ts, tick))
                 continue
 
@@ -377,8 +380,21 @@ class PaperBroker:
                 closed.append(self._close_position(pos, pos.take_profit_2, "TAKE_PROFIT_2", spec, ts, tick))
                 continue
 
-            # 5. Trailing Stop Ratchet
+            # 4.5. Early Breakeven Protection (prevent +1.0R winners turning into full SL losses)
             r_now = pos.current_r_multiple(px)
+            be_trigger = getattr(self.config.risk, "breakeven_trigger_r", 1.0)
+            if be_trigger > 0 and r_now >= be_trigger:
+                fee_pad = pos.entry_price * 0.0012
+                if pos.side == "long":
+                    be = spec.round_price(pos.entry_price + fee_pad) if spec else (pos.entry_price + fee_pad)
+                    if be > pos.stop_loss and be < px:
+                        pos.stop_loss = be
+                else:
+                    be = spec.round_price(pos.entry_price - fee_pad) if spec else (pos.entry_price - fee_pad)
+                    if be < pos.stop_loss and be > px:
+                        pos.stop_loss = be
+
+            # 5. Trailing Stop Ratchet
             if r_now >= pos.trail_trigger_r:
                 pos.trailing_active = True
                 trail_dist = pos.trail_atr_mult * pos.atr_at_entry
