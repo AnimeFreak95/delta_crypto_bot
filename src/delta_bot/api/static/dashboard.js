@@ -958,6 +958,37 @@ function applyState(d) {
     '<tr><th>Session</th><th class="num">Trades</th><th class="num">WR %</th><th class="num">Avg R</th><th class="num">Net PnL</th></tr>' +
     renderBreakdown(ls.by_session || [], 'No closed trades yet.');
 
+  const assetTbl = document.getElementById('asset-tbl');
+  if (assetTbl) {
+    const assetRows = ls.by_symbol || [];
+    const initCap = Number(s.initial_capital_usd || 1000);
+    const totTrades = assetRows.reduce((acc, r) => acc + Number(r.trades || 0), 0);
+    const totWins = assetRows.reduce((acc, r) => acc + Number(r.wins || 0), 0);
+    const totRSum = assetRows.reduce((acc, r) => acc + Number(r.avg_r || 0) * Number(r.trades || 0), 0);
+    const totNet = assetRows.reduce((acc, r) => acc + Number(r.net_pnl_usd || 0), 0);
+    const totRet = initCap > 0 ? (totNet / initCap) * 100 : 0;
+    assetTbl.innerHTML =
+      '<tr><th>Asset</th><th class="num">Trades</th><th class="num">WR %</th><th class="num">Avg R</th><th class="num">Net PnL</th><th class="num">Return %</th></tr>' +
+      (assetRows.length ? assetRows.map(r => {
+        const retPct = initCap > 0 ? (Number(r.net_pnl_usd || 0) / initCap) * 100 : 0;
+        const pnlCls = Number(r.net_pnl_usd || 0) >= 0 ? 'pos' : 'neg';
+        const rCls = Number(r.avg_r || 0) >= 0 ? 'pos' : 'neg';
+        return `<tr class="clickable" onclick="openSymbolInspector('${escapeHtml(r.name)}')">
+          <td><strong>${escapeHtml(r.name)}</strong></td>
+          <td class="num mono">${r.trades}</td>
+          <td class="num mono">${dashboardUtils.tradeMetric(r.win_rate_pct, r.trades, '%', 1)}</td>
+          <td class="num mono ${rCls}">${dashboardUtils.tradeMetric(r.avg_r, r.trades, 'R')}</td>
+          <td class="num mono ${pnlCls}">${fmtUsd(r.net_pnl_usd, true)}</td>
+          <td class="num mono ${pnlCls}">${retPct >= 0 ? '+' : ''}${retPct.toFixed(2)}%</td>
+        </tr>`;
+      }).join('') + `<tr class="summary-row"><td>Total</td><td class="num mono">${totTrades}</td>
+        <td class="num mono">${dashboardUtils.tradeMetric(totTrades ? totWins / totTrades * 100 : null, totTrades, '%', 1)}</td>
+        <td class="num mono">${dashboardUtils.tradeMetric(totTrades ? totRSum / totTrades : null, totTrades, 'R')}</td>
+        <td class="num mono ${totNet >= 0 ? 'pos' : 'neg'}">${totTrades ? fmtUsd(totNet, true) : '—'}</td>
+        <td class="num mono ${totNet >= 0 ? 'pos' : 'neg'}">${totTrades ? (totRet >= 0 ? '+' : '') + totRet.toFixed(2) + '%' : '—'}</td></tr>`
+      : '<tr><td colspan="6" class="muted">No closed trades yet.</td></tr>');
+  }
+
   const learnBuckets = d.learning_buckets || [];
   const learnTrades = learnBuckets.reduce((sum, b) => sum + Number(b.total_trades || 0), 0);
   const learnWins = learnBuckets.reduce((sum, b) => sum + Number(b.wins || 0), 0);

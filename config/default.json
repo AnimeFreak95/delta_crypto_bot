@@ -57,7 +57,7 @@
     },
     "scalp_sweep": {
       "enabled": true,
-      "timeframes": ["15m"],
+      "timeframes": ["5m"],
       "symbol_timeframes": {
         "XAUTUSD": ["5m"]
       },
@@ -69,7 +69,7 @@
     },
     "swing_squeeze": {
       "enabled": true,
-      "timeframes": ["1h", "4h"],
+      "timeframes": ["15m"],
       "symbol_timeframes": {
         "BTCUSD": ["15m", "5m"]
       },
@@ -81,10 +81,10 @@
     },
     "swing_pullback": {
       "enabled": true,
-      "timeframes": ["1h", "4h"],
+      "timeframes": ["15m", "4h"],
       "symbol_timeframes": {
-        "BTCUSD": ["15m", "1h"],
-        "ETHUSD": ["1h", "5m"],
+        "BTCUSD": ["15m"],
+        "ETHUSD": ["5m"],
         "XRPUSD": ["5m"],
         "DOGEUSD": ["15m"],
         "AVAXUSD": ["5m"]
@@ -97,7 +97,7 @@
     },
     "supertrend_flip": {
       "enabled": true,
-      "timeframes": ["1h", "4h"],
+      "timeframes": ["1h"],
       "symbol_timeframes": {
         "SLVONUSD": ["1h"],
         "XAUTUSD": ["1h"],

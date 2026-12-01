@@ -319,6 +319,7 @@ def test_dashboard_lists_configured_active_and_disabled_strategies(tmp_path):
     html = client.get("/").text
     assert 'id="strategies"' in html
     assert "Strategy Status" in html
+    assert 'id="asset-tbl"' in html
     assert 'id="trades-tbl"' in html
     assert "#trades-tbl{font-size:13px}" in html
     assert 'id="drawer-chart"' in html
