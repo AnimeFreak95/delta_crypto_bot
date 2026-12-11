@@ -91,7 +91,13 @@ The FastAPI endpoint accepts TradingView alert JSON at `/api/webhook/tradingview
    `side` must resolve to `buy`, `sell`, `long`, or `short`; TradingView minute intervals such as `15`/`60` are normalized to `15m`/`1h`. Stop-loss and take-profit levels must be on the correct side of entry. TP fields may be omitted and will default to 1.5R and 2.5R. The `event_id` is persisted for 30 days to make TradingView retries idempotent.
 5. Initially run with `DELTA_BOT_MODE=paper`. A valid alert is queued and executed on the next bot cycle, subject to risk checks; it is not an immediate TradingView fill.
 
-The included GCP deployment script does not configure HTTPS or a DNS domain; it currently creates a public firewall rule for port 8080. Do not rely on that direct port for TradingView or expose the unauthenticated dashboard/control endpoints. Configure a domain-backed HTTPS proxy/load balancer and review the firewall rule before enabling alerts.
+The GCP deployment script keeps dashboard port 8080 private and removes its legacy public firewall rule. Access the dashboard through an SSH tunnel:
+
+```bash
+gcloud compute ssh delta-india-bot --zone=us-central1-a --project=YOUR_GCP_PROJECT -- -L 8081:127.0.0.1:8080
+```
+
+Then open `http://127.0.0.1:8081`. The dashboard/control API is unauthenticated; do not expose port 8080 publicly. TradingView webhooks require a domain-backed HTTPS proxy/load balancer and a reviewed ingress policy before enabling alerts.
 
 ## Candidate Strategy Evaluation
 
