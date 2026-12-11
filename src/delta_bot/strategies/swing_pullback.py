@@ -75,28 +75,37 @@ class SwingTrendPullbackStrategy(BaseStrategy):
         adx_now = float(adx_arr[-1])
         rvol_now = float(rvol_arr[-1])
 
-        if atr_now <= 0 or close_now <= 0:
+        if atr_now <= 0 or close_now <= 0 or adx_now < 20.0 or rvol_now < 1.0:
+            return None
+        if regime == "ranging" and adx_now < 23.0:
+            return None
+        # Intraday trend pullbacks (<= 1h) require active directional trend + ADX >= 25 to avoid chop.
+        if series.timeframe in ("1m", "5m", "15m", "1h") and (
+            regime not in ("trending_up", "trending_down") or adx_now < 25.0
+        ):
             return None
 
-        # Mandatory 4h HTF Macro Filter so 1h pullbacks never fight the primary multi-day trend
+        # Mandatory 4h/1h HTF Macro + Slope Filter so pullbacks never fight rolling-over HTF trends
         htf_bull = True
         htf_bear = True
         if htf_series is not None and len(htf_series) >= 55:
             htf_e20 = ema(htf_series.closes, 20)
             htf_e50 = ema(htf_series.closes, 50)
-            htf_bull = float(htf_series.closes[-1]) > float(htf_e50[-1]) and float(htf_e20[-1]) > float(htf_e50[-1])
-            htf_bear = float(htf_series.closes[-1]) < float(htf_e50[-1]) and float(htf_e20[-1]) < float(htf_e50[-1])
+            htf_slope_up = float(htf_e20[-1]) > float(htf_e20[-4])
+            htf_slope_dn = float(htf_e20[-1]) < float(htf_e20[-4])
+            htf_bull = float(htf_series.closes[-1]) > float(htf_e50[-1]) and float(htf_e20[-1]) > float(htf_e50[-1]) and htf_slope_up
+            htf_bear = float(htf_series.closes[-1]) < float(htf_e50[-1]) and float(htf_e20[-1]) < float(htf_e50[-1]) and htf_slope_dn
 
         funding = ticker.funding_rate_pct if ticker else 0.0
         side = None
         score = 0.0
         matched = []
 
-        in_bull_trend = e20 > e50 and close_now > e200 and adx_now >= 20.0 and htf_bull
+        in_bull_trend = e20 > e50 > e200 and close_now > e200 and adx_now >= 20.0 and htf_bull
         pulled_back_long = min(low_now, float(l[-2])) <= e20 + 0.35 * atr_now and close_now > e20 and close_now >= e50
         macd_turning_up = macd_hist[-1] > macd_hist[-2]
 
-        in_bear_trend = e20 < e50 and close_now < e200 and adx_now >= 20.0 and htf_bear
+        in_bear_trend = e20 < e50 < e200 and close_now < e200 and adx_now >= 20.0 and htf_bear
         pulled_back_short = max(high_now, float(h[-2])) >= e20 - 0.35 * atr_now and close_now < e20 and close_now <= e50
         macd_turning_dn = macd_hist[-1] < macd_hist[-2]
 

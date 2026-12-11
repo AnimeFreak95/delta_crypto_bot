@@ -274,14 +274,25 @@ class WalkForwardBacktester:
 
                 regime = classify_regime(sub.highs, sub.lows, sub.closes)
                 session = classify_session(bar_ts)
-                for strat in timeframe_strategies:
-                    sig = strat.evaluate(sub, spec, ticker=None, regime=regime, session=session, htf_series=htf_ser)
-                    if sig is None:
-                        continue
-                    sig = learner.apply_learning(sig)
-                    if sig.effective_score >= self.config.scanner.min_signal_score or sig.shadow_only:
-                        if best_sig is None or sig.effective_score > best_sig.effective_score:
-                            best_sig = sig
+                blocked_sessions = {s.lower() for s in self.config.scanner.blocked_sessions}
+                high_chop_sessions = {s.lower() for s in self.config.scanner.high_chop_sessions}
+                if session.lower() not in blocked_sessions:
+                    min_score = (
+                        self.config.scanner.high_chop_min_score
+                        if session.lower() in high_chop_sessions
+                        else self.config.scanner.min_signal_score
+                    )
+                    for strat in timeframe_strategies:
+                        sig = strat.evaluate(sub, spec, ticker=None, regime=regime, session=session, htf_series=htf_ser)
+                        if sig is None:
+                            continue
+                        p = self.config.strategies.get(strat.name)
+                        if p is not None:
+                            sig.max_hold_hours = p.max_hold_for(tf)
+                        sig = learner.apply_learning(sig)
+                        if sig.effective_score >= min_score or sig.shadow_only:
+                            if best_sig is None or sig.effective_score > best_sig.effective_score:
+                                best_sig = sig
 
             if best_sig is not None and not any(s.symbol == sym for s, _ in pending_signals):
                 pending_signals.append((best_sig, next_ts))

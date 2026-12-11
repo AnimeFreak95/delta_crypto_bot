@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import hashlib
 import hmac
 import json
@@ -254,7 +255,13 @@ class DeltaWebSocketFeed:
         self.latest_prices: Dict[str, float] = {}
         self.latest_tickers: Dict[str, Dict[str, Any]] = {}
         self.connected: bool = False
+        self.ready_state: str = "CLOSED"
         self.last_message_ts: float = 0.0
+        self.last_error: str = ""
+        self.last_close_code: Optional[int] = None
+        self.retry_count: int = 0
+        self.system_status: Optional[Dict[str, Any]] = None
+        self.connection_events: deque[Dict[str, Any]] = deque(maxlen=50)
         self._stop_requested: bool = False
         self._stop_event: Optional[asyncio.Event] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -262,6 +269,7 @@ class DeltaWebSocketFeed:
 
     def stop(self) -> None:
         self._stop_requested = True
+        self.ready_state = "CLOSING"
         if self._loop is not None and self._stop_event is not None:
             try:
                 self._loop.call_soon_threadsafe(self._stop_event.set)
@@ -274,11 +282,16 @@ class DeltaWebSocketFeed:
         on_update: Optional[Callable[[str, Dict[str, Any]], None]] = None,
     ) -> None:
         sym_list = list(symbols)
-        if not sym_list or (self._thread and self._thread.is_alive()):
+        if not sym_list:
+            return
+        previous_thread = self._thread if self._thread and self._thread.is_alive() else None
+        if previous_thread and not self._stop_requested:
             return
         self._stop_requested = False
 
         def _runner() -> None:
+            if previous_thread:
+                previous_thread.join()
             asyncio.run(self.stream_tickers(sym_list, on_update=on_update))
 
         self._thread = threading.Thread(target=_runner, name="delta-ws-feed", daemon=True)
@@ -304,10 +317,13 @@ class DeltaWebSocketFeed:
 
         backoff = 1.0
         while not self._stop_requested and not self._stop_event.is_set():
+            self.ready_state = "CONNECTING"
             try:
                 async with websockets.connect(self.ws_url, ping_interval=20, ping_timeout=10) as ws:
                     self.connected = True
+                    self.ready_state = "OPEN"
                     backoff = 1.0
+                    self.connection_events.append({"ts": time.time(), "event": "connected"})
                     sub_msg = {
                         "type": "subscribe",
                         "payload": {
@@ -318,9 +334,41 @@ class DeltaWebSocketFeed:
                     }
                     await ws.send(json.dumps(sub_msg))
                     while not self._stop_requested and not self._stop_event.is_set():
-                        raw = await asyncio.wait_for(ws.recv(), timeout=35.0)
+                        receive_task = asyncio.create_task(ws.recv())
+                        stop_task = asyncio.create_task(self._stop_event.wait())
+                        done, pending = await asyncio.wait(
+                            {receive_task, stop_task},
+                            timeout=35.0,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for task in pending:
+                            task.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
+                        if stop_task in done and stop_task.result():
+                            break
+                        if receive_task not in done:
+                            raise asyncio.TimeoutError("No market feed heartbeat received for 35 seconds")
+                        raw = receive_task.result()
                         msg = json.loads(raw)
                         self.last_message_ts = time.time()
+                        detail = msg.get("payload") or msg.get("data") or {}
+                        if not isinstance(detail, dict):
+                            detail = {}
+                        status = str(
+                            msg.get("status") or detail.get("status") or
+                            msg.get("type") or detail.get("type") or
+                            msg.get("event") or detail.get("event") or ""
+                        ).lower()
+                        if status in {"maintenance_scheduled", "maintenance_started", "api_fallback"}:
+                            self.system_status = {
+                                "status": status,
+                                "message": str(
+                                    msg.get("message") or msg.get("description") or
+                                    detail.get("message") or detail.get("description") or ""
+                                ),
+                                "ts": self.last_message_ts,
+                            }
                         sym = msg.get("symbol")
                         if sym and ("mark_price" in msg or "close" in msg):
                             price = float(msg.get("mark_price") or msg.get("close") or 0.0)
@@ -333,6 +381,22 @@ class DeltaWebSocketFeed:
                 break
             except Exception as exc:
                 self.connected = False
+                if self._stop_requested or self._stop_event.is_set():
+                    break
+                self.retry_count += 1
+                self.last_error = str(exc)
+                close_code = getattr(exc, "code", None)
+                if close_code is not None:
+                    self.last_close_code = int(close_code)
+                self.connection_events.append(
+                    {
+                        "ts": time.time(),
+                        "event": "disconnected",
+                        "error": self.last_error[:240],
+                        "close_code": self.last_close_code,
+                        "retry": self.retry_count,
+                    }
+                )
                 logger.warning("WebSocket stream interrupted (%s); reconnecting in %.1fs", exc, backoff)
                 try:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
@@ -341,3 +405,4 @@ class DeltaWebSocketFeed:
                 backoff = min(30.0, backoff * 2.0)
             finally:
                 self.connected = False
+                self.ready_state = "CLOSED"

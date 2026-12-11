@@ -105,6 +105,15 @@ class RiskManager:
         chosen = max(self.config.min_leverage, chosen)
         return round(chosen, 1)
 
+    @staticmethod
+    def is_risk_free(pos: Position) -> bool:
+        """Return True if SL is at/beyond breakeven or partial TP already locked profit."""
+        if pos.partial_tp_taken:
+            return True
+        if pos.side == "long":
+            return pos.stop_loss >= pos.entry_price
+        return pos.stop_loss <= pos.entry_price
+
     def evaluate_candidate(
         self,
         signal: SignalCandidate,
@@ -137,10 +146,16 @@ class RiskManager:
         if any(p.symbol == signal.symbol for p in real_positions):
             return RiskDecision(False, f"Position already open on {signal.symbol}")
 
-        if len(real_positions) >= rcfg.max_open_positions:
+        at_risk_positions = (
+            [p for p in real_positions if not self.is_risk_free(p)]
+            if rcfg.exclude_risk_free_from_caps
+            else real_positions
+        )
+
+        if len(at_risk_positions) >= rcfg.max_open_positions or len(real_positions) >= rcfg.max_open_positions + 2:
             return RiskDecision(False, f"Max open positions reached ({len(real_positions)}/{rcfg.max_open_positions})")
 
-        same_dir_count = sum(1 for p in real_positions if p.side == signal.side)
+        same_dir_count = sum(1 for p in at_risk_positions if p.side == signal.side)
         if same_dir_count >= rcfg.max_same_direction_positions:
             return RiskDecision(False, f"Same-direction exposure cap ({same_dir_count} {signal.side}s)")
 
@@ -198,6 +213,12 @@ class RiskManager:
         actual_notional = contracts * notional_per_contract
         margin_used = actual_notional / leverage
         actual_risk = actual_notional * signal.stop_distance_pct
+        est_round_trip_fees = actual_notional * spec.taker_fee_rate * 2.0 * self.config.fee_gst_multiplier
+        if actual_risk > 0 and rcfg.max_fee_to_risk_ratio > 0 and (est_round_trip_fees / actual_risk) > rcfg.max_fee_to_risk_ratio:
+            return RiskDecision(
+                False,
+                f"Fee drag too high ({est_round_trip_fees:.2f} USD = {est_round_trip_fees / actual_risk * 100:.1f}% of risk)",
+            )
         liq_price = spec.round_price(
             self.estimate_liquidation_price(signal.side, signal.entry_price, leverage, spec.maintenance_margin_pct)
         )

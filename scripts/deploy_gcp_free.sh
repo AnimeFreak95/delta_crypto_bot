@@ -34,15 +34,14 @@ gcloud config set project "${PROJECT_ID}"
 echo "Enabling Compute Engine API (if not already enabled)..."
 gcloud services enable compute.googleapis.com --project="${PROJECT_ID}"
 
-# Create firewall rule for dashboard port 8080 (optional; you can also use SSH tunnel)
-if ! gcloud compute firewall-rules describe allow-delta-bot-8080 --project="${PROJECT_ID}" >/dev/null 2>&1; then
-  echo "Creating firewall rule for TCP 8080..."
-  gcloud compute firewall-rules create allow-delta-bot-8080 \
-    --project="${PROJECT_ID}" \
-    --allow=tcp:8080 \
-    --target-tags="${NETWORK_TAG}" \
-    --source-ranges=0.0.0.0/0 \
-    --description="Allow Delta Bot Dashboard on port 8080"
+# The dashboard/control API has no authentication; keep port 8080 private.
+EXISTING_DASHBOARD_RULE=$(gcloud compute firewall-rules list \
+  --project="${PROJECT_ID}" \
+  --filter="name=allow-delta-bot-8080" \
+  --format="value(name)")
+if [ -n "${EXISTING_DASHBOARD_RULE}" ]; then
+  echo "Removing the public dashboard firewall rule..."
+  gcloud compute firewall-rules delete "${EXISTING_DASHBOARD_RULE}" --project="${PROJECT_ID}" --quiet
 fi
 
 # Create Always Free e2-micro VM (30GB pd-standard HDD is within Always Free 30GB limit)
@@ -63,7 +62,7 @@ fi
 
 echo "Packaging bot source (excluding .venv, .pytest_cache, data, .env.gcp)..."
 TAR_PATH="/tmp/delta_bot_deploy.tar.gz"
-tar --exclude=".venv" --exclude=".pytest_cache" --exclude="__pycache__" --exclude="data/*.db*" --exclude=".env.gcp" -czf "${TAR_PATH}" -C "${REPO_DIR}" .
+tar --exclude=".venv" --exclude=".pytest_cache" --exclude="__pycache__" --exclude="data/*.db*" --exclude=".env" --exclude=".env.gcp" -czf "${TAR_PATH}" -C "${REPO_DIR}" .
 
 echo "Ensuring non-interactive GCP SSH key exists..."
 if [ ! -f "$HOME/.ssh/google_compute_engine" ]; then
@@ -85,10 +84,11 @@ gcloud compute ssh --quiet "${VM_NAME}" --zone="${ZONE}" --project="${PROJECT_ID
   /opt/delta_bot/scripts/gcp_vm_startup.sh
 "
 
-EXTERNAL_IP=$(gcloud compute instances describe "${VM_NAME}" --zone="${ZONE}" --project="${PROJECT_ID}" --format='get(networkInterfaces[0].accessConfigs[0].natIP)')
 echo ""
 echo "========================================================"
 echo "Bot is running 24/7 on GCP Always Free e2-micro!"
-echo "Dashboard URL : http://${EXTERNAL_IP}:8080"
+echo "Dashboard access: use an SSH tunnel (port 8080 is intentionally private)"
+echo "SSH tunnel   : gcloud compute ssh ${VM_NAME} --zone=${ZONE} --project=${PROJECT_ID} -- -L 8081:127.0.0.1:8080"
+echo "Local URL    : http://127.0.0.1:8081"
 echo "SSH Logs      : gcloud compute ssh ${VM_NAME} --zone=${ZONE} --command='sudo journalctl -u delta_bot -f'"
 echo "========================================================"

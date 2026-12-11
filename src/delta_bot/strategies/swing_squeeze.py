@@ -42,7 +42,7 @@ class SwingSqueezeBreakoutStrategy(BaseStrategy):
         session: str,
         htf_series: Optional[CandleSeries] = None,
     ) -> Optional[SignalCandidate]:
-        if len(series) < 100 or regime == "high_vol_chop":
+        if len(series) < 100 or session == "asia" or regime == "high_vol_chop":
             return None
 
         o, h, l, c, v, ts = (
@@ -70,7 +70,7 @@ class SwingSqueezeBreakoutStrategy(BaseStrategy):
         adx_now = float(adx_arr[-1])
         rvol_now = float(rvol_arr[-1])
 
-        if atr_now <= 0 or close_now <= 0 or rvol_now < 1.05:
+        if atr_now <= 0 or close_now <= 0 or rvol_now < 1.05 or adx_now < 18.0:
             return None
 
         fired = (not sqz_on[-1] and sqz_count[-2] >= 3) or (
@@ -79,13 +79,14 @@ class SwingSqueezeBreakoutStrategy(BaseStrategy):
         if not fired:
             return None
 
-        # Mandatory HTF alignment
+        # Mandatory HTF alignment (price + EMA20 > EMA50)
         htf_bull = True
         htf_bear = True
         if htf_series is not None and len(htf_series) >= 55:
+            htf_ema20 = ema(htf_series.closes, 20)
             htf_ema50 = ema(htf_series.closes, 50)
-            htf_bull = float(htf_series.closes[-1]) > float(htf_ema50[-1])
-            htf_bear = float(htf_series.closes[-1]) < float(htf_ema50[-1])
+            htf_bull = float(htf_series.closes[-1]) > float(htf_ema50[-1]) and float(htf_ema20[-1]) >= float(htf_ema50[-1]) * 0.998
+            htf_bear = float(htf_series.closes[-1]) < float(htf_ema50[-1]) and float(htf_ema20[-1]) <= float(htf_ema50[-1]) * 1.002
 
         funding = ticker.funding_rate_pct if ticker else 0.0
         side = None

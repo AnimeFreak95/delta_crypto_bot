@@ -75,13 +75,31 @@ class TradingBotEngine:
         self.paused: bool = bool(self.store.get_kv("bot_paused", False))
         self.ws_feed = DeltaWebSocketFeed(ws_url=config.prod_ws_url)
         self._trade_lock = threading.RLock()
+        self._ws_restart_lock = threading.Lock()
         self._last_ws_eval_ts: Dict[str, float] = {}
+        self._logged_signal_keys: Deque[tuple] = deque(maxlen=1000)
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+
+    def _log_signal_once(self, sig: SignalCandidate, status: str, reason: str) -> None:
+        key = (sig.symbol, sig.strategy, sig.timeframe, sig.side, int(sig.created_ts), status)
+        if status == "REJECTED" and key in self._logged_signal_keys:
+            return
+        self._logged_signal_keys.append(key)
+        self.store.log_signal(sig, status, reason)
 
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         self.store.set_kv("bot_paused", paused)
+
+    def reconnect_market_feed(self) -> None:
+        """Restart the Delta ticker stream without changing bot pause state."""
+        with self._ws_restart_lock:
+            symbols = list(self.universe.products)
+            if not symbols:
+                symbols = list(self.universe.refresh_products())
+            self.ws_feed.stop_background()
+            self.ws_feed.start_background(symbols, on_update=self._on_ws_ticker)
 
     def submit_external_signal(self, sig: SignalCandidate) -> None:
         sig = self.learner.apply_learning(sig)
@@ -123,7 +141,7 @@ class TradingBotEngine:
                     if sig.shadow_only:
                         if isinstance(self.broker, PaperBroker):
                             self.broker.open_shadow_position(sig, spec, ticker=tick, now_ts=now_ts)
-                        self.store.log_signal(sig, "SHADOW_ONLY", "Bucket throttled; testing shadow recovery")
+                        self._log_signal_once(sig, "SHADOW_ONLY", "Bucket throttled; testing shadow recovery")
                         continue
 
                     open_positions = self.store.load_positions(include_shadow=False)
@@ -135,14 +153,30 @@ class TradingBotEngine:
                         now_ts=now_ts,
                     )
                     if not decision.approved or decision.plan is None:
-                        self.store.log_signal(sig, "REJECTED", decision.reason)
+                        self._log_signal_once(sig, "REJECTED", decision.reason)
+                        skip_counterfactual = decision.reason.startswith("Position already open") or decision.reason.startswith(
+                            "Stop-loss and take-profit levels are invalid"
+                        )
+                        if not skip_counterfactual and isinstance(self.broker, PaperBroker):
+                            shadow_keys = {
+                                (p.symbol, p.strategy, p.side)
+                                for p in self.store.load_positions(include_shadow=True)
+                                if p.is_shadow
+                            }
+                            if (sig.symbol, sig.strategy, sig.side) not in shadow_keys:
+                                sig.indicators_summary = {
+                                    **sig.indicators_summary,
+                                    "shadow_source": "risk_rejected",
+                                    "counterfactual_rejection_reason": decision.reason,
+                                }
+                                self.broker.open_shadow_position(sig, spec, ticker=tick, now_ts=now_ts)
                         continue
 
                     if isinstance(self.broker, PaperBroker):
                         self.broker.open_position(decision.plan, spec, ticker=tick, now_ts=now_ts, is_shadow=False)
                     else:
                         self.broker.open_position(decision.plan, spec, ticker=tick, now_ts=now_ts)
-                    self.store.log_signal(
+                    self._log_signal_once(
                         sig,
                         "EXECUTED",
                         f"Opened {decision.plan.contracts} contracts @ {decision.plan.leverage}x",

@@ -108,7 +108,7 @@ class MarketScanner:
             if sc.restrict_to_allowlist and allowlist and sym not in allowlist:
                 continue
             is_pinned = sym in pinned
-            if not sc.restrict_to_allowlist and not is_pinned and snap.turnover_usd < sc.min_24h_turnover_usd:
+            if snap.turnover_usd < sc.min_24h_turnover_usd:
                 continue
             if snap.spread_bps > 45.0 and not is_pinned:
                 continue
@@ -131,7 +131,7 @@ class MarketScanner:
             return list(getattr(strat, "params").timeframes)
         if symbol is not None:
             return list(params.timeframes_for(symbol))
-        tfs = set(params.timeframes)
+        tfs = set() if params.only_symbol_timeframes else set(params.timeframes)
         for sym_tfs in params.symbol_timeframes.values():
             tfs.update(sym_tfs)
         return sorted(tfs)
@@ -186,12 +186,15 @@ class MarketScanner:
 
         raw_signals: List[SignalCandidate] = []
         htf_map = {"1m": "1h", "5m": "1h", "15m": "1h", "1h": "4h", "4h": "4h"}
+        blocked_sessions = {s.lower() for s in self.config.scanner.blocked_sessions}
+        high_chop_sessions = {s.lower() for s in self.config.scanner.high_chop_sessions}
 
         for snap in candidates:
             spec = self.universe.get_spec(snap.symbol)
             if spec is None:
                 continue
             for strat in self.strategies:
+                params = self.config.strategies.get(strat.name)
                 tf_list = self._strategy_timeframes(strat, snap.symbol)
                 for tf in tf_list:
                     series = candle_cache.get((snap.symbol, tf))
@@ -200,6 +203,8 @@ class MarketScanner:
                     htf_series = candle_cache.get((snap.symbol, htf_map.get(tf, "1h")))
                     regime = classify_regime(series.highs, series.lows, series.closes)
                     session = classify_session(float(series.timestamps[-1]))
+                    if session.lower() in blocked_sessions:
+                        continue
                     sig = strat.evaluate(
                         series=series,
                         spec=spec,
@@ -210,8 +215,15 @@ class MarketScanner:
                     )
                     if sig is None:
                         continue
+                    if params is not None:
+                        sig.max_hold_hours = params.max_hold_for(tf)
                     sig = self.learner.apply_learning(sig)
-                    if sig.effective_score >= self.config.scanner.min_signal_score or sig.shadow_only:
+                    min_score = (
+                        self.config.scanner.high_chop_min_score
+                        if session.lower() in high_chop_sessions
+                        else self.config.scanner.min_signal_score
+                    )
+                    if sig.effective_score >= min_score or sig.shadow_only:
                         raw_signals.append(sig)
 
         # Keep top-scoring signal per symbol to avoid conflicting dual positions

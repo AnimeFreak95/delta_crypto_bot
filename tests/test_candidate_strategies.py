@@ -79,15 +79,51 @@ def test_supplied_strategy_pivots_require_right_side_confirmation():
 def test_supplied_strategies_are_enabled_for_requested_timeframes():
     from delta_bot.config import load_config
     from delta_bot.scanner.market_scanner import MarketScanner
+    from delta_bot.strategies.swing_pullback import SwingTrendPullbackStrategy
 
     cfg = load_config()
-    for name in ("pivot_doge", "pivot_eth", "vwap_htf_trend"):
+    for name in ("swing_pullback", "supertrend_flip"):
         assert cfg.strategies[name].enabled is True
-        assert cfg.strategies[name].timeframes == ["1m", "5m", "15m"]
+        assert "1m" not in cfg.strategies[name].timeframes
+        assert "5m" not in cfg.strategies[name].timeframes
+        assert "15m" not in cfg.strategies[name].timeframes
+        assert cfg.strategies[name].symbol_timeframes == {}
+    for disabled_name in (
+        "pivot_eth",
+        "pivot_doge",
+        "vwap_ema_exhaustion",
+        "scalp_sweep",
+        "scalp_vwap",
+        "swing_squeeze",
+        "vwap_htf_trend",
+    ):
+        assert cfg.strategies[disabled_name].enabled is False
+    assert "asia" in cfg.scanner.blocked_sessions
+    assert cfg.risk.breakeven_trigger_r == 1.0
+    assert cfg.risk.early_risk_cut_trigger_r == 0.65
     scanner = MarketScanner.__new__(MarketScanner)
     scanner.config = cfg
     loaded = {strategy.name for strategy in scanner._build_strategies()}
-    assert {"pivot_doge", "pivot_eth", "vwap_htf_trend", "supertrend_flip", "vwap_ema_exhaustion"}.issubset(loaded)
+    assert loaded == {"swing_pullback", "supertrend_flip"}
+
+    # Verify intraday (1h) swing_pullback requires trending regime, never ranging
+    pb = SwingTrendPullbackStrategy(cfg.strategies["swing_pullback"])
+    series_1h = _series("BTCUSD", "1h", bars=220, step=3600)
+    spec = ProductSpec(
+        product_id=1,
+        symbol="BTCUSD",
+        description="BTC",
+        contract_type="perpetual_futures",
+        contract_value=0.001,
+        tick_size=0.5,
+        maker_fee_rate=0.0002,
+        taker_fee_rate=0.0005,
+        initial_margin_pct=1.0,
+        maintenance_margin_pct=0.5,
+        max_exchange_leverage=20.0,
+        settling_asset="USD",
+    )
+    assert pb.evaluate(series_1h, spec, None, "ranging", "ny", None) is None
 
 
 def test_vwap_ema_exhaustion_and_symbol_timeframes():

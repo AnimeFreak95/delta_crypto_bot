@@ -51,27 +51,41 @@ class ScannerConfig(BaseModel):
     )
     min_signal_score: float = 58.0
     candle_lookback_bars: int = 260
+    blocked_sessions: List[str] = Field(default_factory=lambda: ["asia"])
+    high_chop_sessions: List[str] = Field(default_factory=lambda: ["london_ny_overlap"])
+    high_chop_min_score: float = 68.0
 
 
 class RiskConfig(BaseModel):
     risk_per_trade_pct: float = 1.25
-    max_open_positions: int = 4
-    max_same_direction_positions: int = 2
+    max_open_positions: int = 6
+    max_same_direction_positions: int = 3
+    exclude_risk_free_from_caps: bool = True
     max_margin_utilization_pct: float = 65.0
-    max_single_position_margin_pct: float = 25.0
+    max_single_position_margin_pct: float = 20.0
     daily_loss_limit_pct: float = 4.5
     soft_drawdown_pct: float = 8.0
     hard_drawdown_pct: float = 15.0
     min_liq_buffer_mult: float = 1.5
+    max_fee_to_risk_ratio: float = 0.14
     consecutive_loss_cooldown_bars: int = 3
     symbol_cooldown_minutes: int = 30
+    early_risk_cut_trigger_r: float = 0.65
+    early_risk_cut_sl_r: float = -0.35
+    breakeven_trigger_r: float = 1.0
+    tight_trail_trigger_r: float = 1.8
+    tight_trail_atr_mult: float = 1.35
 
 
 class StrategyParams(BaseModel):
     enabled: bool = True
     timeframes: List[str] = Field(default_factory=lambda: ["15m"])
     symbol_timeframes: Dict[str, List[str]] = Field(default_factory=dict)
+    only_symbol_timeframes: bool = False
     max_hold_hours: float = 24.0
+    timeframe_max_hold_hours: Dict[str, float] = Field(
+        default_factory=lambda: {"1m": 3.0, "5m": 8.0, "15m": 20.0, "1h": 48.0, "4h": 72.0}
+    )
     partial_tp_r: float = 1.2
     partial_tp_pct: float = 0.4
     trail_trigger_r: float = 1.0
@@ -79,7 +93,13 @@ class StrategyParams(BaseModel):
     use_session_filter: bool = False
 
     def timeframes_for(self, symbol: str) -> List[str]:
-        return self.symbol_timeframes.get(symbol.upper(), self.timeframes)
+        if self.only_symbol_timeframes:
+            return list(self.symbol_timeframes.get(symbol.upper(), []))
+        return list(self.symbol_timeframes.get(symbol.upper(), self.timeframes))
+
+    def max_hold_for(self, timeframe: str) -> float:
+        tf_cap = self.timeframe_max_hold_hours.get(timeframe)
+        return min(self.max_hold_hours, tf_cap) if tf_cap is not None else self.max_hold_hours
 
 
 class LearningConfig(BaseModel):

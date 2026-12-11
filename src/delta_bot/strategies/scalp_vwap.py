@@ -80,19 +80,29 @@ class ScalpVwapMomentumStrategy(BaseStrategy):
 
         if atr_now <= 0 or close_now <= 0 or adx_now < 18.0:
             return None
+        if regime == "ranging" and adx_now < 21.0:
+            return None
 
         tol = vwap_now * 0.0020
         vwap_slope_up = vwap_now > vwap_prev
         vwap_slope_dn = vwap_now < vwap_prev
 
-        # Mandatory HTF trend confirmation (prevents fighting 1h/4h direction)
+        # Mandatory HTF trend + slope confirmation (prevents fighting 1h/4h direction)
         htf_bull = True
         htf_bear = True
         if htf_series is not None and len(htf_series) >= 55:
             htf_ema50 = ema(htf_series.closes, 50)
             htf_ema20 = ema(htf_series.closes, 20)
-            htf_bull = float(htf_series.closes[-1]) > float(htf_ema50[-1]) and float(htf_ema20[-1]) >= float(htf_ema50[-1]) * 0.998
-            htf_bear = float(htf_series.closes[-1]) < float(htf_ema50[-1]) and float(htf_ema20[-1]) <= float(htf_ema50[-1]) * 1.002
+            htf_bull = (
+                float(htf_series.closes[-1]) > float(htf_ema50[-1])
+                and float(htf_ema20[-1]) >= float(htf_ema50[-1]) * 0.998
+                and float(htf_ema20[-1]) >= float(htf_ema20[-3])
+            )
+            htf_bear = (
+                float(htf_series.closes[-1]) < float(htf_ema50[-1])
+                and float(htf_ema20[-1]) <= float(htf_ema50[-1]) * 1.002
+                and float(htf_ema20[-1]) <= float(htf_ema20[-3])
+            )
 
         long_pullback = (low_now <= vwap_now + tol) and (close_now > vwap_now) and (open_now <= vwap_now + tol)
         short_pullback = (high_now >= vwap_now - tol) and (close_now < vwap_now) and (open_now >= vwap_now - tol)

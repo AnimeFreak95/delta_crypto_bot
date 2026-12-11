@@ -240,3 +240,196 @@ def test_adaptive_learner_throttles_losers_and_recovers_on_shadow_wins():
     adapted_fixed = learner.apply_learning(fixed_target_sig)
     assert adapted_fixed.trail_trigger_r == 10.0
     store.close()
+
+
+def test_rejection_counterfactual_tracking_and_analytics():
+    cfg = BotConfig(db_path=":memory:", initial_capital_usd=1000.0)
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+    broker = PaperBroker(cfg, store, learner)
+    spec = _spec()
+
+    from delta_bot.models import TickerSnapshot
+
+    sig = SignalCandidate(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        strategy="scalp_vwap",
+        style="scalp",
+        timeframe="5m",
+        side="long",
+        entry_price=2000.0,
+        stop_loss=1980.0,
+        take_profit_1=2030.0,
+        take_profit_2=2060.0,
+        atr=10.0,
+        raw_score=74.0,
+        regime="trending_up",
+        session="new_york",
+        candle_patterns=[],
+        indicators_summary={
+            "shadow_source": "risk_rejected",
+            "counterfactual_rejection_reason": "Max open positions (4) reached",
+        },
+        rationale="rejected counterfactual test",
+    )
+    pos = broker.open_shadow_position(sig, spec, now_ts=1700000000.0)
+    assert pos.is_shadow is True
+    # Real wallet must remain untouched
+    assert broker.get_wallet_balance() == 1000.0
+    # Hit TP2 on tick
+    tick = TickerSnapshot(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        mark_price=2065.0,
+        spot_price=2065.0,
+        best_bid=2065.0,
+        best_ask=2065.0,
+        volume_contracts=100.0,
+        turnover_usd=100000.0,
+        oi_usd=100000.0,
+        funding_rate_pct=0.0,
+        price_change_24h_pct=1.0,
+        timestamp=1700000300.0,
+    )
+    closed = broker.process_market_ticks({spec.symbol: tick}, {spec.symbol: spec}, now_ts=1700000300.0)
+    assert len(closed) == 1
+    assert closed[0].is_shadow is True
+    assert closed[0].exit_reason == "TAKE_PROFIT_2"
+
+    all_trades = store.get_recent_trades(limit=50, include_shadow=True)
+    analytics = learner.build_rejection_analytics(all_trades)
+    assert analytics["total_tracked"] == 1
+    assert analytics["wins"] == 1
+    assert analytics["win_rate_pct"] == 100.0
+    assert analytics["by_reason"][0]["reason"] == "Max open positions (4) reached"
+    assert analytics["by_reason"][0]["verdict"] == "MISSED_ALPHA"
+    store.close()
+
+
+def test_early_breakeven_protection_at_1r():
+    from delta_bot.models import TickerSnapshot
+
+    cfg = BotConfig(db_path=":memory:", initial_capital_usd=1000.0)
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+    broker = PaperBroker(cfg, store, learner)
+    spec = _spec()
+
+    sig = SignalCandidate(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        strategy="vwap_ema_exhaustion",
+        style="scalp",
+        timeframe="15m",
+        side="long",
+        entry_price=100.0,
+        stop_loss=98.0,
+        take_profit_1=103.0,
+        take_profit_2=105.0,
+        atr=1.0,
+        raw_score=80.0,
+        regime="ranging",
+        session="london_ny_overlap",
+        candle_patterns=[],
+        indicators_summary={},
+        rationale="breakeven 1r test",
+        trail_trigger_r=1.5,
+    )
+    pos = broker.open_shadow_position(sig, spec, now_ts=1700000000.0)
+    assert pos.stop_loss == 98.0
+
+    # Price reaches +1.05R (102.10) -> SL must move to breakeven + fee buffer (>100.0)
+    tick_1r = TickerSnapshot(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        mark_price=102.1,
+        spot_price=102.1,
+        best_bid=102.1,
+        best_ask=102.1,
+        volume_contracts=100.0,
+        turnover_usd=5_000_000.0,
+        oi_usd=100_000.0,
+        funding_rate_pct=0.0,
+        price_change_24h_pct=1.0,
+        timestamp=1700000060.0,
+    )
+    closed = broker.process_market_ticks({spec.symbol: tick_1r}, {spec.symbol: spec}, now_ts=1700000060.0)
+    assert closed == []
+    updated = store.load_positions(include_shadow=True)[0]
+    assert updated.stop_loss >= 100.1
+
+    # Price reverses back to 99.9 -> exits at BREAKEVEN_SL instead of full -1R STOP_LOSS
+    tick_rev = TickerSnapshot(
+        symbol=spec.symbol,
+        product_id=spec.product_id,
+        mark_price=99.9,
+        spot_price=99.9,
+        best_bid=99.9,
+        best_ask=99.9,
+        volume_contracts=100.0,
+        turnover_usd=5_000_000.0,
+        oi_usd=100_000.0,
+        funding_rate_pct=0.0,
+        price_change_24h_pct=0.0,
+        timestamp=1700000120.0,
+    )
+    closed_rev = broker.process_market_ticks({spec.symbol: tick_rev}, {spec.symbol: spec}, now_ts=1700000120.0)
+    assert len(closed_rev) == 1
+    assert closed_rev[0].exit_reason == "BREAKEVEN_SL"
+    store.close()
+
+
+def test_early_risk_cut_and_tight_trail():
+    cfg = BotConfig(db_path=":memory:", initial_capital_usd=1000.0)
+    store = BotStore(":memory:")
+    learner = AdaptiveLearner(store, cfg.learning)
+    broker = PaperBroker(cfg, store, learner)
+    spec = _spec()
+    t0 = 1700000000.0
+
+    sig_cut = SignalCandidate(
+        symbol="SOLUSD",
+        product_id=14823,
+        strategy="swing_pullback",
+        style="swing",
+        timeframe="15m",
+        side="long",
+        entry_price=100.0,
+        stop_loss=98.0,
+        take_profit_1=103.4,
+        take_profit_2=106.0,
+        atr=1.0,
+        raw_score=75.0,
+        regime="trending_up",
+        session="london",
+        candle_patterns=[],
+        indicators_summary={},
+        rationale="early risk-cut test",
+        max_hold_hours=20.0,
+        partial_tp_pct=0.35,
+        trail_trigger_r=1.6,
+        trail_atr_mult=2.0,
+        effective_score=75.0,
+    )
+    plan_cut = ApprovedOrderPlan(
+        signal=sig_cut,
+        contracts=4,
+        notional_usd=400.0,
+        leverage=10.0,
+        margin_used_usd=40.0,
+        risk_usd=8.0,
+        liquidation_price=90.5,
+    )
+    broker.open_position(plan_cut, spec, now_ts=t0)
+    # Price hits +0.7R (101.4) -> SL must move from 98.0 to -0.35R (99.30)
+    broker.process_market_ticks({"SOLUSD": _tick(101.4, t0 + 600)}, {"SOLUSD": spec}, now_ts=t0 + 600)
+    pos_after_cut = broker.get_open_positions(include_shadow=False)[0]
+    assert 99.29 <= pos_after_cut.stop_loss < 100.0
+
+    # Price hits +2.0R (104.0) -> tight trail (1.35 * ATR=1.35) locks SL >= 102.65
+    broker.process_market_ticks({"SOLUSD": _tick(104.0, t0 + 900)}, {"SOLUSD": spec}, now_ts=t0 + 900)
+    pos_after_trail = broker.get_open_positions(include_shadow=False)[0]
+    assert pos_after_trail.trailing_active is True
+    assert pos_after_trail.stop_loss >= 102.6
+    store.close()

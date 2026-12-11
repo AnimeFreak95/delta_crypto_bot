@@ -330,7 +330,10 @@ class PaperBroker:
 
             # 2. Stop Loss check
             if (pos.side == "long" and px <= pos.stop_loss) or (pos.side == "short" and px >= pos.stop_loss):
-                reason = "TRAILING_SL" if pos.trailing_active else ("BREAKEVEN_SL" if pos.partial_tp_taken else "STOP_LOSS")
+                is_be = (pos.side == "long" and pos.stop_loss >= pos.entry_price) or (
+                    pos.side == "short" and pos.stop_loss <= pos.entry_price
+                )
+                reason = "TRAILING_SL" if pos.trailing_active else ("BREAKEVEN_SL" if (pos.partial_tp_taken or is_be) else "STOP_LOSS")
                 closed.append(self._close_position(pos, pos.stop_loss, reason, spec, ts, tick))
                 continue
 
@@ -377,11 +380,49 @@ class PaperBroker:
                 closed.append(self._close_position(pos, pos.take_profit_2, "TAKE_PROFIT_2", spec, ts, tick))
                 continue
 
-            # 5. Trailing Stop Ratchet
+            # 4.5. Early Risk-Cut (+0.65R -> -0.35R SL) & Breakeven Protection (+1.0R -> entry+fee)
             r_now = pos.current_r_multiple(px)
+            cut_trigger = getattr(self.config.risk, "early_risk_cut_trigger_r", 0.65)
+            cut_sl_r = getattr(self.config.risk, "early_risk_cut_sl_r", -0.35)
+            if cut_trigger > 0 and r_now >= cut_trigger and cut_sl_r < 0:
+                risk_unit = abs(pos.entry_price - pos.initial_stop_loss)
+                if risk_unit > 0:
+                    if pos.side == "long":
+                        cut_sl = pos.entry_price + cut_sl_r * risk_unit
+                        cut_sl = spec.round_price(cut_sl) if spec else cut_sl
+                        if cut_sl > pos.stop_loss and cut_sl < px:
+                            pos.stop_loss = cut_sl
+                    else:
+                        cut_sl = pos.entry_price - cut_sl_r * risk_unit
+                        cut_sl = spec.round_price(cut_sl) if spec else cut_sl
+                        if cut_sl < pos.stop_loss and cut_sl > px:
+                            pos.stop_loss = cut_sl
+
+            be_trigger = getattr(self.config.risk, "breakeven_trigger_r", 1.0)
+            if be_trigger > 0 and r_now >= be_trigger:
+                fee_pad = pos.entry_price * 0.0012
+                if pos.side == "long":
+                    be = spec.round_price(pos.entry_price + fee_pad) if spec else (pos.entry_price + fee_pad)
+                    if be > pos.stop_loss and be < px:
+                        pos.stop_loss = be
+                else:
+                    be = spec.round_price(pos.entry_price - fee_pad) if spec else (pos.entry_price - fee_pad)
+                    if be < pos.stop_loss and be > px:
+                        pos.stop_loss = be
+
+            # 5. Trailing Stop Ratchet (tightens automatically once MFE passes tight_trail_trigger_r)
             if r_now >= pos.trail_trigger_r:
                 pos.trailing_active = True
-                trail_dist = pos.trail_atr_mult * pos.atr_at_entry
+                tight_r = getattr(self.config.risk, "tight_trail_trigger_r", 1.8)
+                tight_mult = getattr(self.config.risk, "tight_trail_atr_mult", 1.35)
+                risk_unit = abs(pos.entry_price - pos.initial_stop_loss)
+                mfe_r_now = (
+                    (pos.highest_favorable_price - pos.entry_price) / risk_unit
+                    if pos.side == "long" and risk_unit > 0
+                    else ((pos.entry_price - pos.highest_favorable_price) / risk_unit if risk_unit > 0 else 0.0)
+                )
+                eff_mult = min(pos.trail_atr_mult, tight_mult) if mfe_r_now >= tight_r else pos.trail_atr_mult
+                trail_dist = eff_mult * pos.atr_at_entry
                 if pos.side == "long":
                     cand_sl = pos.highest_favorable_price - trail_dist
                     if spec:

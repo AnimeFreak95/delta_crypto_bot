@@ -119,3 +119,71 @@ def test_drawdown_circuit_breakers_throttle_and_halt():
     assert not dec_hard.approved
     assert "Hard drawdown" in dec_hard.reason
     store.close()
+
+
+def test_risk_free_positions_excluded_from_direction_cap_and_fee_guard():
+    from delta_bot.models import Position
+
+    cfg = BotConfig(initial_capital_usd=1000.0)
+    cfg.risk.max_open_positions = 4
+    cfg.risk.max_same_direction_positions = 2
+    cfg.risk.exclude_risk_free_from_caps = True
+    cfg.risk.max_fee_to_risk_ratio = 0.14
+    store = BotStore(":memory:")
+    rm = RiskManager(cfg, store)
+    spec = _make_spec()
+    now = time.time()
+
+    def _pos(sym: str, sl: float) -> Position:
+        return Position(
+            position_id=f"POS-{sym}",
+            symbol=sym,
+            product_id=1,
+            strategy="swing_pullback",
+            style="swing",
+            timeframe="4h",
+            side="long",
+            contracts=1,
+            initial_contracts=1,
+            contract_value=1.0,
+            entry_price=100.0,
+            stop_loss=sl,
+            initial_stop_loss=98.0,
+            take_profit_1=103.5,
+            take_profit_2=106.0,
+            leverage=10.0,
+            margin_used_usd=10.0,
+            liquidation_price=90.5,
+            atr_at_entry=1.0,
+            trail_trigger_r=1.5,
+            trail_atr_mult=2.0,
+            partial_tp_pct=0.35,
+            partial_tp_taken=False,
+            max_hold_hours=48.0,
+            opened_ts=now - 3600,
+            last_funding_ts=now,
+            fees_paid_usd=0.05,
+            funding_paid_usd=0.0,
+            realized_partial_pnl_usd=0.0,
+            regime="trending_up",
+            session="london",
+            candle_patterns=[],
+            indicators_summary={},
+            raw_score=75.0,
+            effective_score=75.0,
+            highest_favorable_price=102.5,
+            lowest_adverse_price=99.5,
+        )
+
+    # 2 breakeven-protected longs should NOT block a 3rd trend-following long
+    be_positions = [_pos("BTCUSD", sl=100.2), _pos("ETHUSD", sl=100.1)]
+    sig_ok = _make_signal(symbol="SOLUSD", entry=100.0, sl=98.0, tp2=105.0, score=80.0)
+    dec_ok = rm.evaluate_candidate(sig_ok, spec, current_equity=1000.0, open_positions=be_positions, now_ts=now)
+    assert dec_ok.approved is True
+
+    # Ultra-tight stop (0.3% SL -> >39% round-trip taker+GST fee drag) must be rejected
+    sig_tight = _make_signal(symbol="XRPUSD", entry=100.0, sl=99.7, tp2=101.0, score=80.0)
+    dec_fee = rm.evaluate_candidate(sig_tight, spec, current_equity=1000.0, open_positions=[], now_ts=now)
+    assert dec_fee.approved is False
+    assert "Fee drag too high" in dec_fee.reason
+    store.close()
