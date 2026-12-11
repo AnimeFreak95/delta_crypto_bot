@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Optional
 import numpy as np
 
-from delta_bot.analysis.indicators import adx, analyze_market_structure, atr, ema, rsi
+from delta_bot.analysis.indicators import adx, analyze_market_structure, atr, ema, relative_volume, rsi
 from delta_bot.analysis.patterns import detect_candle_patterns
 from delta_bot.config import StrategyParams
 from delta_bot.models import CandleSeries, ProductSpec, RegimeType, SignalCandidate, TickerSnapshot
-from delta_bot.strategies.base import BaseStrategy, build_technical_levels
+from delta_bot.strategies.base import BaseStrategy, build_technical_levels, score_trend_quality
 
 
 def _supertrend(
@@ -98,20 +98,40 @@ class SupertrendFlipStrategy(BaseStrategy):
             self.params.partial_tp_r, 2.5, 0.4,
         )
         rsi_vals = rsi(c, 14)
+        rvol_now = float(relative_volume(series.volumes, 20)[-1])
         patterns = detect_candle_patterns(
             series.opens, h, l, c, rsi_vals, structure
         )
         matched = patterns.bull_patterns if side == "long" else patterns.bear_patterns
+        pat_score = patterns.bull_score if side == "long" else patterns.bear_score
+        funding = ticker.funding_rate_pct if ticker else 0.0
+        raw_score = 58.0 + min(10.0, max(0.0, (float(adx_values[-1]) - 18.0) * 0.6))
+        if (side == "long" and regime == "trending_up") or (side == "short" and regime == "trending_down"):
+            raw_score += 6.0
+        if rvol_now >= 1.15:
+            raw_score += 5.0
+        if pat_score > 0:
+            raw_score += pat_score * 0.5
+        raw_score += score_trend_quality(
+            side=side,
+            entry_price=float(c[-1]),
+            stop_loss=sl,
+            spec=spec,
+            funding_rate_pct=funding,
+            htf_series=htf_series,
+            funding_bonus_val=4.0,
+            funding_penalty_val=6.0,
+        )
         return SignalCandidate(
             symbol=spec.symbol, product_id=spec.product_id, strategy=self.name, style="swing",
             timeframe=series.timeframe, side=side, entry_price=float(c[-1]), stop_loss=sl,
             take_profit_1=tp1, take_profit_2=tp2, atr=atr_now,
-            raw_score=float(np.clip(58.0 + min(12.0, (float(adx_values[-1]) - 18.0) * 0.6), 0, 100)),
+            raw_score=float(np.clip(raw_score, 0.0, 100.0)),
             regime=regime, session=session, candle_patterns=matched,
             indicators_summary={"supertrend": round(float(line[-1]), 6),
                                 "adx": round(float(adx_values[-1]), 2)},
             rationale=f"{side.title()} Supertrend flip aligned with EMA and higher timeframe",
-            funding_rate_pct=ticker.funding_rate_pct if ticker else 0.0,
+            funding_rate_pct=funding,
             max_hold_hours=self.params.max_hold_hours, partial_tp_pct=self.params.partial_tp_pct,
             trail_trigger_r=self.params.trail_trigger_r, trail_atr_mult=self.params.trail_atr_mult,
             created_ts=float(series.timestamps[-1]),

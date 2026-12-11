@@ -17,7 +17,7 @@ from delta_bot.analysis.indicators import (
 from delta_bot.analysis.patterns import detect_candle_patterns
 from delta_bot.config import StrategyParams
 from delta_bot.models import CandleSeries, ProductSpec, RegimeType, SignalCandidate, TickerSnapshot
-from delta_bot.strategies.base import BaseStrategy, build_technical_levels
+from delta_bot.strategies.base import BaseStrategy, build_technical_levels, score_trend_quality
 
 
 class SwingTrendPullbackStrategy(BaseStrategy):
@@ -123,10 +123,6 @@ class SwingTrendPullbackStrategy(BaseStrategy):
                 score += 8.0
             if patterns.bull_score > 0:
                 score += patterns.bull_score * 0.8
-            if funding < 0.0:
-                score += 7.0
-            elif funding > 0.06:
-                score -= 8.0
             if rvol_now >= 1.15:
                 score += 6.0
             matched = patterns.bull_patterns
@@ -145,10 +141,6 @@ class SwingTrendPullbackStrategy(BaseStrategy):
                 score += 8.0
             if patterns.bear_score > 0:
                 score += patterns.bear_score * 0.8
-            if funding > 0.02:
-                score += 7.0
-            elif funding < -0.06:
-                score -= 8.0
             if rvol_now >= 1.15:
                 score += 6.0
             matched = patterns.bear_patterns
@@ -169,6 +161,14 @@ class SwingTrendPullbackStrategy(BaseStrategy):
             tp1_r=self.params.partial_tp_r,
             tp2_r=2.8,
             swing_pad_atr=0.55,
+        )
+        score += score_trend_quality(
+            side=side,
+            entry_price=close_now,
+            stop_loss=sl,
+            spec=spec,
+            funding_rate_pct=funding,
+            htf_series=htf_series,
         )
 
         style = "opportunistic" if abs(funding) >= 0.03 else "swing"

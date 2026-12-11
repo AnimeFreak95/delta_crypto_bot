@@ -22,11 +22,11 @@
     "allowed_silver_symbols": ["SLVONUSD", "SILVERUSD"],
     "excluded_symbols": ["HYPEUSD", "UNIUSD", "SLVONUSD", "LINKUSD"],
     "pinned_symbols": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "BNBUSD", "LTCUSD", "XAUTUSD", "PAXGUSD"],
-    "min_signal_score": 62.0,
+    "min_signal_score": 64.0,
     "candle_lookback_bars": 260,
     "blocked_sessions": ["asia"],
     "high_chop_sessions": ["london_ny_overlap"],
-    "high_chop_min_score": 66.0
+    "high_chop_min_score": 67.0
   },
   "risk": {
     "risk_per_trade_pct": 1.25,

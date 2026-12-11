@@ -155,3 +155,46 @@ def test_vwap_ema_exhaustion_and_symbol_timeframes():
     )
     sig = strat.evaluate(series, spec, None, "ranging", "ny", None)
     assert sig is None or (sig.strategy == "vwap_ema_exhaustion" and sig.stop_loss != sig.entry_price)
+
+
+def test_score_trend_quality_rewards_htf_strength_and_penalizes_fee_drag():
+    from delta_bot.strategies.base import score_trend_quality
+
+    spec = ProductSpec(
+        product_id=1,
+        symbol="BTCUSD",
+        description="BTC",
+        contract_type="perpetual_futures",
+        contract_value=0.001,
+        tick_size=0.5,
+        maker_fee_rate=0.0002,
+        taker_fee_rate=0.0005,
+        initial_margin_pct=1.0,
+        maintenance_margin_pct=0.5,
+        max_exchange_leverage=20.0,
+        settling_asset="USD",
+    )
+    # Clean 2.5% stop has low fee-to-risk (~4.7%) and favorable negative funding for long
+    clean_adj = score_trend_quality("long", 100.0, 97.5, spec, funding_rate_pct=-0.01)
+    # Tight 0.8% stop has high fee-to-risk (~14.7% >= 11%) -> -6.0 penalty
+    tight_adj = score_trend_quality("long", 100.0, 99.2, spec, funding_rate_pct=-0.01)
+    assert clean_adj - tight_adj == 6.0
+
+    # Strong trending 4h HTF (ADX >= 25 + rising EMA20) adds +4.0 for long
+    import numpy as np
+    from delta_bot.models import CandleSeries
+
+    n = 80
+    closes = np.linspace(100.0, 140.0, n)
+    htf_up = CandleSeries(
+        symbol="BTCUSD",
+        timeframe="4h",
+        timestamps=np.arange(n, dtype=np.float64) * 14400.0,
+        opens=closes - 0.3,
+        highs=closes + 0.6,
+        lows=closes - 0.5,
+        closes=closes,
+        volumes=np.full(n, 1000.0),
+    )
+    htf_adj = score_trend_quality("long", 100.0, 97.5, spec, funding_rate_pct=0.0, htf_series=htf_up)
+    assert htf_adj == 4.0
